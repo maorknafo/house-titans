@@ -9,7 +9,7 @@ if (!['localhost', '127.0.0.1'].includes(host)) throw new Error('Local databases
 const db = new pg.Client({ connectionString: process.env.DATABASE_URL });
 await db.connect();
 await db.query('set client_min_messages = warning; drop schema if exists game cascade; drop schema if exists realtime cascade; drop schema public cascade; create schema public; grant usage on schema public to public');
-for (const f of ['tests/stub.sql', 'supabase/migrations/001_rooms.sql', 'supabase/rules.sql', 'supabase/migrations/002_match.sql']) await db.query(await readFile(f, 'utf8'));
+for (const f of ['tests/stub.sql', 'supabase/migrations/001_rooms.sql', 'supabase/rules.sql', 'supabase/migrations/002_match.sql', 'supabase/migrations/003_hunt.sql']) await db.query(await readFile(f, 'utf8'));
 
 const call = async (fn, ...args) => {
   await db.query('begin; set local role anon');
@@ -28,21 +28,39 @@ const get = (state, s) => state.players.find((p) => p.id === s.player);
 /** Moves every clock of the match back, as if this much time had passed. */
 const pass = (ms) => db.query(`update game.rooms set starts_at = starts_at - $1::int * interval '1 ms', ends_at = ends_at - $1::int * interval '1 ms'`, [ms]).then(() =>
   db.query(`update game.players set last_shot_at = last_shot_at - $1::int * interval '1 ms', out_until = out_until - $1::int * interval '1 ms', safe_until = safe_until - $1::int * interval '1 ms'`, [ms]));
-const fire = async (s, hit = true) => { await pass(600); return call('shoot', ...seat(s), hit); };
+const rival = new Map();
+/** Duel shots default to the other player; hunts name a target. */
+const fire = async (s, target = rival.get(s)) => { await pass(1300); return call('shoot', ...seat(s), target && target.player); };
 const match = async () => {
   await db.query('delete from game.rooms');
   const a = await call('create_room', 'A');
   const b = await call('join_room', a.state.code, 'B');
+  rival.set(a, b).set(b, a);
   await call('set_ready', ...seat(a), true);
   return [a, b, await call('set_ready', ...seat(b), true)];
 };
+
+const SHIRTS = [[62, 40, 40], [-5, -60, 40], [5, 65, 80], [-50, 30, 50], [0, 0, 92], [35, -45, 45]];
+/** A started hunt: titan, hunters and the state after the countdown. */
+const hunt = async (n) => {
+  await db.query('delete from game.rooms');
+  const all = [await call('create_room', 'P1')];
+  for (let i = 2; i <= n; i++) all.push(await call('join_room', all[0].state.code, 'P' + i));
+  for (const [i, s] of all.entries()) await call('set_shirt', ...seat(all[(i + 1) % n]), s.player, SHIRTS[i]);
+  let state;
+  for (const s of all) state = await call('set_ready', ...seat(s), true);
+  await pass(10000);
+  const titan = all.find((s) => get(state, s).role === 'titan');
+  return { all, titan, hunters: all.filter((s) => s !== titan), state };
+};
+const down = async (by, target) => { let r; for (let i = 0; i < 60 && !r?.out; i++) r = await fire(by, target); return r; };
 
 const tests = {
   async 'no shots during the countdown'() {
     const [a, , s] = await match();
     assert.equal(s.phase, 'live');
     assert.ok(s.startsIn > 3500 && s.endsIn > 183000);
-    assert.equal((await call('shoot', ...seat(a), true)).reason, 'not_live');
+    assert.equal((await call('shoot', ...seat(a), null)).reason, 'not_live');
   },
   async 'five hits eliminate, each takes 20'() {
     const [a, b] = await match();
@@ -59,7 +77,7 @@ const tests = {
     for (let i = 0; i < 5; i++) await fire(a);
     assert.equal((await fire(b)).reason, 'out');
     assert.equal((await fire(a)).reason, 'target_out');
-    await pass(3900);
+    await pass(2500);
     assert.equal(get(await sync(b), b).health, 100);
     assert.equal((await fire(a)).reason, 'target_safe');
     assert.equal((await fire(b)).ok, true);
@@ -69,8 +87,8 @@ const tests = {
   async 'cooldown and misses'() {
     const [a, b] = await match();
     await pass(4000);
-    assert.equal((await fire(a, false)).hit, false);
-    assert.equal((await call('shoot', ...seat(a), true)).reason, 'cooldown');
+    assert.equal((await fire(a, null)).hit, false);
+    assert.equal((await call('shoot', ...seat(a), null)).reason, 'cooldown');
     const me = get(await sync(a), a);
     assert.deepEqual([me.hits, me.shots, get(await sync(a), b).health], [0, 1, 100]);
   },
@@ -111,6 +129,111 @@ const tests = {
     assert.deepEqual([s.phase, s.players.length], ['lobby', 1]);
     assert.equal((await fire(a)).reason, 'not_live');
   },
+  async 'three to six players hunt one titan, health grows with the group'() {
+    let last = 0;
+    for (const n of [3, 4, 5, 6]) {
+      const { titan, state } = await hunt(n);
+      assert.equal(state.mode, 'hunt');
+      assert.equal(state.players.filter((p) => p.role === 'titan').length, 1);
+      assert.equal(state.players.filter((p) => p.role === 'hunter').length, n - 1);
+      const { full } = get(state, titan);
+      assert.ok(full > last, `${n} players: ${full}`);
+      last = full;
+    }
+  },
+  async 'a seventh player is refused, and nobody joins mid-round'() {
+    const { all } = await hunt(6);
+    await assert.rejects(call('join_room', all[0].state.code, 'late'), /playing/);
+    await pass(180000);
+    await assert.rejects(call('join_room', all[0].state.code, 'late'), /full/);
+  },
+  async 'hunters win by destroying the titan'() {
+    const { titan, hunters } = await hunt(3);
+    const r = await down(hunters[0], titan);
+    assert.deepEqual([r.state.phase, r.state.side, get(r.state, titan).health], ['over', 'hunters', 0]);
+  },
+  async 'a fallen hunter changes sides, then the last one ends it'() {
+    const { titan, hunters: [h1, h2] } = await hunt(3);
+    assert.equal(get((await fire(titan, h1)).state, h1).health, 50);
+    const r = await fire(titan, h1);
+    assert.deepEqual([r.out, get(r.state, h1).role, r.state.phase], [true, 'minion', 'live']);
+    assert.equal((await fire(h1, h2)).reason, 'out');
+    await pass(7000);
+    assert.equal(get((await fire(h1, h2)).state, h2).health, 80);
+    assert.equal(get((await fire(h2, h1)).state, h1).health, 40);
+    const end = await down(titan, h2);
+    assert.deepEqual([end.state.phase, end.state.side], ['over', 'titan']);
+  },
+  async 'no friendly fire on either side'() {
+    const { titan, hunters: [h1, h2, h3] } = await hunt(4);
+    assert.equal((await fire(h1, h2)).reason, 'friend');
+    await down(titan, h1);
+    await pass(7000);
+    assert.equal((await fire(h1, titan)).reason, 'friend');
+    assert.equal((await fire(titan, h1)).reason, 'friend');
+    assert.equal(get(await sync(h3), h3).health, 100);
+  },
+  async 'a downed minion returns as a minion'() {
+    const { titan, hunters: [h1, h2] } = await hunt(4);
+    await down(titan, h1);
+    await pass(7000);
+    const r = await down(h2, h1);
+    assert.equal(get(r.state, h1).role, 'minion');
+    await pass(5000);
+    assert.equal(get(await sync(h1), h1).health, 60);
+  },
+  async 'the titan wins when time runs out'() {
+    const { titan } = await hunt(3);
+    await pass(180000);
+    const s = await sync(titan);
+    assert.deepEqual([s.phase, s.side], ['over', 'titan']);
+  },
+  async 'the titan cannon reloads slowly'() {
+    const { titan, hunters: [h] } = await hunt(3);
+    await fire(titan, h);
+    await pass(700);
+    assert.equal((await call('shoot', ...seat(titan), h.player)).reason, 'cooldown');
+  },
+  async 'nobody is the titan twice in a row'() {
+    const { all, titan } = await hunt(3);
+    let last = titan;
+    for (let i = 0; i < 6; i++) {
+      await pass(200000);
+      let s;
+      for (const p of all) s = await call('set_ready', ...seat(p), true);
+      const now = all.find((p) => get(s, p).role === 'titan');
+      assert.notEqual(now, last);
+      last = now;
+    }
+  },
+  async 'every hunter needs a shirt, and similar colours are refused'() {
+    await db.query('delete from game.rooms');
+    const a = await call('create_room', 'Dana');
+    const b = await call('join_room', a.state.code, 'B');
+    await call('join_room', a.state.code, 'C');
+    await assert.rejects(call('set_ready', ...seat(a), true), /no_shirt/);
+    await call('set_shirt', ...seat(a), a.player, SHIRTS[0]);
+    await assert.rejects(call('set_shirt', ...seat(b), b.player, [55, 45, 60]), /taken:Dana/);
+    await assert.rejects(call('set_shirt', ...seat(b), '00000000-0000-0000-0000-000000000000', [1, 2, 3]), /no_target/);
+    await assert.rejects(call('set_shirt', ...seat(b), b.player, [1, 2]), /bad_shirt/);
+    assert.equal((await call('set_shirt', ...seat(b), b.player, SHIRTS[1])).players[1].shirt.length, 3);
+  },
+  async 'leaving or vanishing never freezes a hunt'() {
+    let { titan, hunters } = await hunt(4);
+    await call('leave_room', ...seat(hunters[0]));
+    assert.equal((await sync(titan)).phase, 'live');
+    await call('leave_room', ...seat(titan));
+    assert.equal((await sync(hunters[1])).side, 'hunters');
+    ({ titan, hunters } = await hunt(3));
+    await db.query("update game.players set last_seen = now() - interval '40 seconds' where id = $1", [titan.player]);
+    assert.equal((await sync(hunters[0])).side, 'hunters');
+  },
+  async 'a new friend can join between rounds'() {
+    const { all } = await hunt(3);
+    await pass(200000);
+    const d = await call('join_room', all[0].state.code, 'D');
+    assert.deepEqual([d.state.phase, d.state.players.length], ['lobby', 4]);
+  },
   async 'phones cannot reach tables, secrets or helpers'() {
     const [a, b] = await match();
     for (const q of ['select * from game.players', 'select game.rules()', 'update game.rooms set ends_at = now()']) {
@@ -118,7 +241,7 @@ const tests = {
       await assert.rejects(db.query(q), /permission denied/);
       await db.query('rollback');
     }
-    await assert.rejects(call('shoot', b.player, a.secret, true), /gone/);
+    await assert.rejects(call('shoot', b.player, a.secret, null), /gone/);
     assert.ok(!JSON.stringify(await sync(a)).includes(b.secret));
   },
 };

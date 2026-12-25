@@ -1,21 +1,14 @@
-// Browser capabilities: camera, motion, sound, vibration, wake lock.
+// Browser capabilities: camera, motion, vibration, wake lock.
+import { unlockSound } from './sound';
+
 type Permissioned = { requestPermission?: () => Promise<'granted' | 'denied'> };
 
-let audio: AudioContext | null = null;
 let wakeLock: WakeLockSentinel | null = null;
-export const status = { motion: 'no', wake: 'no', sound: 'no', vibrate: 'vibrate' in navigator ? 'yes' : 'no' };
+export const status = { motion: 'no', wake: 'no', vibrate: 'vibrate' in navigator ? 'yes' : 'no' };
 
 /** Must be called synchronously inside a tap: iPhone only shows the motion prompt and unlocks sound there. */
 export function unlockFromTap(): Promise<void> {
-  try {
-    // Lets game sound play even when the iPhone silent switch is on, where supported.
-    const session = (navigator as { audioSession?: { type: string } }).audioSession;
-    if (session) session.type = 'playback';
-    audio ??= new AudioContext();
-    void audio.resume().then(() => (status.sound = audio!.state));
-  } catch {
-    status.sound = 'unavailable';
-  }
+  unlockSound();
   const ask = (api: unknown) => {
     const fn = (api as Permissioned | undefined)?.requestPermission;
     return fn ? fn.call(api).catch(() => 'denied' as const) : Promise.resolve('granted' as const);
@@ -70,29 +63,5 @@ export function allowSleep() {
   wakeLock = null;
 }
 
-export function resumeAudio() {
-  void audio?.resume().then(() => (status.sound = audio!.state)).catch(() => {});
-}
-
-function tone(from: number, to: number, seconds: number, type: OscillatorType, gain: number, delay = 0) {
-  if (!audio || audio.state !== 'running') return;
-  const t = audio.currentTime + delay;
-  const osc = audio.createOscillator();
-  const vol = audio.createGain();
-  osc.type = type;
-  osc.frequency.setValueAtTime(from, t);
-  osc.frequency.exponentialRampToValueAtTime(to, t + seconds);
-  vol.gain.setValueAtTime(gain, t);
-  vol.gain.exponentialRampToValueAtTime(0.001, t + seconds);
-  osc.connect(vol).connect(audio.destination);
-  osc.start(t);
-  osc.stop(t + seconds);
-}
-
-export function shotFeedback(hit: boolean) {
-  tone(1400, 160, 0.16, 'sawtooth', 0.2);
-  if (hit) {
-    tone(700, 1500, 0.12, 'square', 0.16, 0.08);
-    navigator.vibrate?.([30, 40, 60]);
-  }
-}
+/** Vibration is a bonus: iPhone browsers do not support it. */
+export const buzz = (pattern: number[]) => void navigator.vibrate?.(pattern);

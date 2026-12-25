@@ -1,7 +1,13 @@
 # House Titans
 
-Real-life PvP phone shooter played inside a house. Step 1: camera, crosshair and on-device person detection.
+Real-life PvP phone shooter played inside a house, with on-device person detection.
 
 - `npm install`, `npm run dev`, `npm run build` (static output in `dist/`)
-- Camera frames are processed only on the phone. The page's CSP blocks requests to any other origin.
+- Camera frames are processed only on the phone. The page may contact only its own site and the room server.
 - Model: MediaPipe EfficientDet-Lite0 (float16), self-hosted in `public/models`.
+
+## Rooms and match rules
+
+- `supabase/migrations` holds the server: rooms, cooldown and scoring run in Postgres functions; phones get updates over private Realtime channels.
+- The build needs `VITE_SUPABASE_URL` and `VITE_SUPABASE_KEY` (the publishable key, which is meant to be public) in `.env`.
+- Local test: load `tests/stub.sql` and the migrations into an empty Postgres, build with `VITE_SUPABASE_URL=http://localhost:4180`, run `DATABASE_URL=... node tests/server.mjs`, then `CAMS=<folder> node tests/duel.cjs`.

@@ -1,20 +1,21 @@
-import { FilesetResolver, ObjectDetector } from '@mediapipe/tasks-vision';
+import type { Engine } from './engine';
 import { type Box, screenRegion, toVideo } from './geometry';
 
-const MIN_SCORE = 0.5;
 const INPUT_WIDTH = 384;
+const WORKER_START_MS = 45_000;
+type Reply = { ready?: string; id?: number; boxes?: Box[]; ms?: number; error?: string };
 
-export type Delegate = 'GPU' | 'CPU';
-
-/** On-device person detection. Frames are drawn to an in-memory canvas and overwritten; nothing is stored or sent. */
+/** On-device person detection. Frames live in memory for one detection; nothing is stored or sent. */
 export class PersonDetector {
-  delegate: Delegate = 'GPU';
+  engineName = '';
   lastMs = 0;
-  private task: ObjectDetector | null = null;
+  private worker: Worker | null = null;
+  private engine: Engine | null = null;
   private loading: Promise<void> | null = null;
   private readonly canvas = document.createElement('canvas');
   private readonly ctx = this.canvas.getContext('2d', { alpha: false })!;
-  private lastStamp = 0;
+  private readonly waiting = new Map<number, { resolve: (b: Box[]) => void; reject: (e: Error) => void }>();
+  private nextId = 1;
 
   /** Safe to call repeatedly; a failed load can be retried. */
   load(): Promise<void> {
@@ -26,43 +27,52 @@ export class PersonDetector {
 
   private async create() {
     const base = new URL('.', document.baseURI).href;
-    const files = await FilesetResolver.forVisionTasks(`${base}wasm`);
-    const make = async (delegate: Delegate) => {
-      const task = await ObjectDetector.createFromOptions(files, {
-        baseOptions: { modelAssetPath: `${base}models/efficientdet_lite0_float16.tflite`, delegate },
-        runningMode: 'VIDEO',
-        scoreThreshold: MIN_SCORE,
-        categoryAllowlist: ['person'],
-        maxResults: 5,
-      });
-      // Warm up: the first inference is slow and reveals unsupported GPUs.
-      this.canvas.width = this.canvas.height = 320;
-      try {
-        task.detectForVideo(this.canvas, this.stamp());
-      } catch (e) {
-        task.close();
-        throw e;
-      }
-      this.task = task;
-      this.delegate = delegate;
-    };
     try {
-      await make('GPU');
+      // A worker keeps animations smooth while the model runs.
+      this.engineName = `${await this.startWorker(base)} worker`;
     } catch (e) {
-      console.warn('GPU detection unavailable, using CPU', e);
-      await make('CPU');
+      console.warn('Worker detection unavailable, using the page', e);
+      this.worker?.terminate();
+      this.worker = null;
+      const { Engine } = await import('./engine');
+      this.canvas.width = this.canvas.height = 320;
+      this.engine = await Engine.create(base, () => this.canvas);
+      this.engineName = `${this.engine.delegate} page`;
     }
   }
 
-  /** MediaPipe requires strictly increasing timestamps. */
-  private stamp() {
-    return (this.lastStamp = Math.max(this.lastStamp + 1, performance.now()));
+  private startWorker(base: string): Promise<string> {
+    if (!('OffscreenCanvas' in window) || !('createImageBitmap' in window)) return Promise.reject(new Error('unsupported'));
+    return new Promise((resolve, reject) => {
+      const w = (this.worker = new Worker(new URL('./detector.worker.ts', import.meta.url)));
+      const timer = setTimeout(() => reject(new Error('worker start timeout')), WORKER_START_MS);
+      w.onerror = (e) => {
+        reject(new Error(e.message || 'worker error'));
+        this.failAll(e.message);
+      };
+      w.onmessage = ({ data }: MessageEvent<Reply>) => {
+        if (data.id === undefined) {
+          clearTimeout(timer);
+          return data.ready ? resolve(data.ready) : reject(new Error(data.error));
+        }
+        const job = this.waiting.get(data.id);
+        this.waiting.delete(data.id);
+        if (data.ms) this.lastMs = data.ms;
+        if (data.boxes) job?.resolve(data.boxes);
+        else job?.reject(new Error(data.error));
+      };
+      w.postMessage({ base });
+    });
   }
 
-  /** Detects people in the current video frame. Boxes are in screen pixels. */
-  detect(video: HTMLVideoElement, vw: number, vh: number): Box[] {
-    if (!this.task || video.readyState < 2 || !video.videoWidth) return [];
-    const t0 = performance.now();
+  private failAll(why: string) {
+    for (const job of this.waiting.values()) job.reject(new Error(why || 'worker error'));
+    this.waiting.clear();
+  }
+
+  /** Captures the current video frame immediately and resolves with the people in it, in screen pixels. */
+  async detect(video: HTMLVideoElement, vw: number, vh: number): Promise<Box[]> {
+    if (video.readyState < 2 || !video.videoWidth) return [];
     const region = screenRegion(vw, vh);
     const src = toVideo(region, vw, vh, video.videoWidth, video.videoHeight);
     const height = Math.round((INPUT_WIDTH * region.h) / region.w);
@@ -71,12 +81,20 @@ export class PersonDetector {
       this.canvas.height = height;
     }
     this.ctx.drawImage(video, src.x, src.y, src.w, src.h, 0, 0, INPUT_WIDTH, height);
-    const { detections } = this.task.detectForVideo(this.canvas, this.stamp());
+    let boxes: Box[];
+    if (this.worker) {
+      const frame = await createImageBitmap(this.canvas);
+      const id = this.nextId++;
+      boxes = await new Promise<Box[]>((resolve, reject) => {
+        this.waiting.set(id, { resolve, reject });
+        this.worker!.postMessage({ id, frame }, [frame]);
+      });
+    } else {
+      const t0 = performance.now();
+      boxes = this.engine!.detect(this.canvas);
+      this.lastMs = performance.now() - t0;
+    }
     const k = region.w / INPUT_WIDTH;
-    const boxes = detections.flatMap(({ boundingBox: b, categories }) =>
-      b ? [{ x: region.x + b.originX * k, y: region.y + b.originY * k, w: b.width * k, h: b.height * k, score: categories[0]?.score ?? 0 }] : [],
-    );
-    this.lastMs = performance.now() - t0;
-    return boxes;
+    return boxes.map((b) => ({ x: region.x + b.x * k, y: region.y + b.y * k, w: b.w * k, h: b.h * k, score: b.score }));
   }
 }

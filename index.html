@@ -2,8 +2,8 @@
 <html lang="he" dir="rtl">
 <head>
 <meta charset="utf-8">
-<!-- connect-src 'self' makes the browser itself block any upload to another server. -->
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; font-src 'self' data:; img-src 'self' data:; media-src 'self' blob:; connect-src 'self'; object-src 'none'; base-uri 'self'">
+<!-- connect-src: the browser blocks requests to anything but this site and the game's room server. -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; font-src 'self' data:; img-src 'self' data:; media-src 'self' blob:; connect-src 'self' __API__; object-src 'none'; base-uri 'self'">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
 <meta name="theme-color" content="#04070c">
 <title>House Titans</title>
@@ -11,7 +11,7 @@
 </head>
 <body>
 <main id="home" class="screen">
-  <svg class="titan" viewBox="0 0 390 420" preserveAspectRatio="xMidYMax slice" aria-hidden="true">
+  <svg class="titan" viewBox="0 48 390 372" preserveAspectRatio="xMidYMax meet" aria-hidden="true">
     <g class="room"><path d="M0 0 70 60V420M390 0 320 60V420M70 60H320"/><path d="M0 420 70 330M390 420 320 330"/></g>
     <path class="hull" d="M92 420 60 330l22-58 60-24h106l60 24 22 58-32 90z"/>
     <path class="plate" d="M82 272l60-24 14 60-50 34zM308 272l-60-24-14 60 50 34z"/>
@@ -24,30 +24,61 @@
   <div class="home-body">
     <h1>House<br>Titans</h1>
     <p class="lead">קרב אמיתי בתוך הבית. מכוונים את הטלפון, נועלים על חבר ויורים.</p>
-    <ul class="rules">
-      <li>הולכים, לא רצים. מפנים את הרצפה ומתרחקים ממדרגות.</li>
-      <li>כל מי שנראה במצלמה הסכים לשחק.</li>
-      <li>הווידאו מעובד רק בטלפון. לא מוקלט ולא נשלח.</li>
-    </ul>
-    <button id="start" class="primary">התחלה</button>
-    <p id="load" class="note" role="status"></p>
+    <label class="field">השם שלך<input id="name" maxlength="14" autocomplete="nickname" enterkeyhint="done"></label>
+    <form id="joinForm">
+      <label class="field">קוד חדר<input id="code" dir="ltr" maxlength="4" autocomplete="off" autocapitalize="characters" spellcheck="false" enterkeyhint="go"></label>
+      <button id="join" class="second">הצטרפות</button>
+    </form>
+    <button id="create" class="primary">יצירת חדר</button>
+    <p id="homeNote" class="note" role="alert"></p>
   </div>
 </main>
 
+<main id="lobby" class="screen" hidden>
+  <header class="lobby-top"><button id="leave">יציאה</button></header>
+  <p class="code-label">קוד החדר</p>
+  <p id="roomCode" dir="ltr"></p>
+  <div id="qr" role="img" aria-label="קוד QR להצטרפות לחדר"></div>
+  <button id="invite" class="second">שליחת הזמנה</button>
+  <ol id="players"></ol>
+  <ul class="rules">
+    <li>הולכים, לא רצים. מפנים את הרצפה ומתרחקים ממדרגות.</li>
+    <li>כל מי שנראה במצלמה הסכים לשחק.</li>
+    <li>הווידאו מעובד רק בטלפון. לא מוקלט ולא נשלח.</li>
+  </ul>
+  <button id="start" class="primary">התחלה</button>
+  <p id="load" class="note" role="status"></p>
+</main>
+
 <main id="game" class="screen" hidden>
-  <video id="cam" playsinline muted autoplay disablepictureinpicture></video>
-  <canvas id="overlay"></canvas>
-  <div id="flash"></div>
-  <div id="reticle"><i></i><i></i><i></i><i></i><b></b></div>
+  <div id="stage">
+    <video id="cam" playsinline muted autoplay disablepictureinpicture></video>
+    <canvas id="weapon"></canvas>
+    <canvas id="overlay"></canvas>
+  </div>
+  <svg id="reticle" viewBox="-60 -60 120 120" aria-hidden="true">
+    <g class="ring"><path d="M-42-16A45 45 0 0 1-16-42M16-42A45 45 0 0 1 42-16M42 16A45 45 0 0 1 16 42M-16 42A45 45 0 0 1-42 16"/></g>
+    <path class="ticks" d="M0-34V-20M0 34V20M-34 0H-20M34 0H20"/><circle r="2.6"/>
+  </svg>
   <p id="lock" role="status"></p>
   <div id="fire" aria-label="ירי" role="button"></div>
-  <header class="hud"><button id="exit">יציאה</button><p dir="ltr"><span id="hits">0</span><small>/</small><span id="shots">0</span></p><button id="debugBtn">נתונים</button></header>
-  <dl id="debug" dir="ltr"></dl>
-  <p class="hint">הקשה על המסך יורה</p>
+  <header class="hud">
+    <button id="exit">יציאה</button>
+    <div id="score"><p class="mine"><b id="hits">0</b><span id="myName"></span></p><p class="theirs"><b id="foeHits">0</b><span id="foeName"></span></p></div>
+    <button id="debugBtn">נתונים</button>
+  </header>
+  <dl id="debug" dir="ltr" hidden></dl>
+  <p id="link" role="status" hidden>מתחבר מחדש…</p>
+  <p id="big" aria-live="assertive"></p>
+  <section id="check">
+    <h2 id="checkTitle"></h2>
+    <p id="checkText"></p>
+    <button id="ready" class="primary">מוכן לקרב</button>
+  </section>
 </main>
 
 <main id="error" class="screen" hidden>
-  <div class="home-body"><h2 id="errTitle"></h2><p id="errText" class="lead"></p><button id="retry" class="primary">לנסות שוב</button><p id="errCode" class="note" dir="ltr"></p></div>
+  <div class="home-body"><h2 id="errTitle"></h2><p id="errText" class="lead"></p><button id="retry" class="primary">חזרה לחדר</button><p id="errCode" class="note" dir="ltr"></p></div>
 </main>
 <script type="module" src="/src/main.ts"></script>
 </body>

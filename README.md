@@ -12,3 +12,11 @@ Real-life PvP phone shooter played inside a house, with on-device person detecti
 - The build needs `VITE_SUPABASE_URL` and `VITE_SUPABASE_KEY` (the publishable key, which is meant to be public) in `.env`.
 - Local test: load `tests/stub.sql` and the migrations into an empty Postgres, build with `VITE_SUPABASE_URL=http://localhost:4180`, run `DATABASE_URL=... node tests/server.mjs`, then `CAMS=<folder> node tests/duel.cjs`.
 - `dev/preview.html` (with `npx vite`, `?bg=<image>`) steps through every weapon and effect without a match.
+
+## Tests
+
+- `node tests/shirt.mjs`: rival recognition by shirt colour across home lighting.
+- `DATABASE_URL=... node tests/rules.mjs`: server rules on a throwaway local Postgres.
+- `CAMS=... node tests/duel.cjs`: a full match between two browsers with a simulated camera.
+
+Game balance lives in `supabase/rules.sql`.

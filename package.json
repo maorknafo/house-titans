@@ -1,0 +1,20 @@
+{
+  "name": "house-titans",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "scripts": {
+    "assets": "node scripts/copy-assets.mjs",
+    "dev": "npm run assets && vite --host",
+    "build": "npm run assets && tsc --noEmit && vite build"
+  },
+  "dependencies": {
+    "@fontsource-variable/rubik": "^6.0.0",
+    "@fontsource/chakra-petch": "^6.0.0",
+    "@mediapipe/tasks-vision": "^1.5.0"
+  },
+  "devDependencies": {
+    "typescript": "^7.1.2",
+    "vite": "^8.4.6"
+  }
+}

@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="he" dir="rtl">
+<head>
+<meta charset="utf-8">
+<!-- connect-src 'self' makes the browser itself block any upload to another server. -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; font-src 'self' data:; img-src 'self' data:; media-src 'self' blob:; connect-src 'self'; object-src 'none'; base-uri 'self'">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="theme-color" content="#04070c">
+<title>House Titans</title>
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' fill='%2304070c'/><circle cx='16' cy='16' r='9' fill='none' stroke='%23c6ff3d' stroke-width='3'/></svg>">
+</head>
+<body>
+<main id="home" class="screen">
+  <svg class="titan" viewBox="0 0 390 420" preserveAspectRatio="xMidYMax slice" aria-hidden="true">
+    <g class="room"><path d="M0 0 70 60V420M390 0 320 60V420M70 60H320"/><path d="M0 420 70 330M390 420 320 330"/></g>
+    <path class="hull" d="M92 420 60 330l22-58 60-24h106l60 24 22 58-32 90z"/>
+    <path class="plate" d="M82 272l60-24 14 60-50 34zM308 272l-60-24-14 60 50 34z"/>
+    <path class="hull" d="M142 236l-14-62 24-62 43-16 43 16 24 62-14 62-31 24h-44z"/>
+    <path class="plate" d="M152 112l43-16 43 16-10 34h-66zM170 214h50l-9 32h-32z"/>
+    <path class="fin" d="M150 116 128 60l34 44zM240 116l22-56-34 44z"/>
+    <path class="visor" d="M136 166h118l-10 28h-32l-17 12-17-12h-32z"/>
+    <circle class="core" cx="195" cy="334" r="26"/><circle class="coreline" cx="195" cy="334" r="38"/>
+  </svg>
+  <div class="home-body">
+    <h1>House<br>Titans</h1>
+    <p class="lead">קרב אמיתי בתוך הבית. מכוונים את הטלפון, נועלים על חבר ויורים.</p>
+    <ul class="rules">
+      <li>הולכים, לא רצים. מפנים את הרצפה ומתרחקים ממדרגות.</li>
+      <li>כל מי שנראה במצלמה הסכים לשחק.</li>
+      <li>הווידאו מעובד רק בטלפון. לא מוקלט ולא נשלח.</li>
+    </ul>
+    <button id="start" class="primary">התחלה</button>
+    <p id="load" class="note" role="status"></p>
+  </div>
+</main>
+
+<main id="game" class="screen" hidden>
+  <video id="cam" playsinline muted autoplay disablepictureinpicture></video>
+  <canvas id="overlay"></canvas>
+  <div id="flash"></div>
+  <div id="reticle"><i></i><i></i><i></i><i></i><b></b></div>
+  <p id="lock" role="status"></p>
+  <div id="fire" aria-label="ירי" role="button"></div>
+  <header class="hud"><button id="exit">יציאה</button><p dir="ltr"><span id="hits">0</span><small>/</small><span id="shots">0</span></p><button id="debugBtn">נתונים</button></header>
+  <dl id="debug" dir="ltr"></dl>
+  <p class="hint">הקשה על המסך יורה</p>
+</main>
+
+<main id="error" class="screen" hidden>
+  <div class="home-body"><h2 id="errTitle"></h2><p id="errText" class="lead"></p><button id="retry" class="primary">לנסות שוב</button><p id="errCode" class="note" dir="ltr"></p></div>
+</main>
+<script type="module" src="/src/main.ts"></script>
+</body>
+</html>

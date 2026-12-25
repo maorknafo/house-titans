@@ -38,7 +38,7 @@ const ok=(c,m)=>{console.log((c?'PASS ':'FAIL ')+m);if(!c)process.exitCode=1};
  await b.see('none');await fire(b);ok(await T(a,'#myHealth')==='100','nobody under the crosshair is not a hit');
  await a.see('red_dim');
  for(let i=0;i<4;i++)await fire(a);
- ok(await T(b,'#myHealth')==='20','4 hits leave B with 20 health: '+await T(b,'#myHealth'));await b.screenshot({path:D+'/d_low.png'});await a.screenshot({path:D+'/d_live.png'});
+ await b.waitForFunction(()=>document.getElementById('myHealth').textContent==='20',null,{timeout:3000}).catch(()=>{});ok(await T(b,'#myHealth')==='20','4 hits leave B with 20 health: '+await T(b,'#myHealth'));await b.screenshot({path:D+'/d_low.png'});await a.screenshot({path:D+'/d_live.png'});
  await a.touchscreen.tap(195,600);await a.waitForSelector('.banner',{timeout:4000});await a.waitForTimeout(250);await a.screenshot({path:D+'/d_elim.png'});
  await b.waitForSelector('#game.out',{timeout:3000});await b.waitForTimeout(500);await b.screenshot({path:D+'/d_out.png'});
  ok(await T(a,'#mine')==='1'&&await T(b,'#theirs')==='1','5th hit eliminates, both phones show it');

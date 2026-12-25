@@ -5,16 +5,16 @@ import { onLook, PersonDetector, type Seen } from './detector';
 import { Effects } from './fx';
 import { type Box, under } from './geometry';
 import { banner } from './banner';
-import { type Clocks, clocks, renderHud, renderResults, tickHud } from './hud';
+import { type Clocks, clocks, outcome, renderHud, renderResults, tickHud } from './hud';
 import { type HitEvent, NetError, type Player, Room, type RoomState } from './net';
 import type { Hangar } from './home/hangar';
 import { firstLang, type Key, lang, setLang, t } from './i18n';
 import { logo } from './logo';
-import { css, judge, learn, settle, type Tone, type Verdict } from './shirt';
+import { css, identify, judge, learn, settle, type Tone } from './shirt';
 import { resumeSound, setMuted, sfx, soundState, unlockSound } from './sound';
 import { type Pref, prefs, setPref } from './prefs';
 import type { WeaponId } from './weapons/models';
-import { Rig, WEAPONS } from './weapons/rig';
+import { type OwnWeapon, Rig, WEAPONS } from './weapons/rig';
 
 const $ = <T extends Element = HTMLElement>(id: string) => document.getElementById(id) as unknown as T;
 const screens = ['home', 'lobby', 'perms', 'game', 'error'].map((id) => $(id));
@@ -24,8 +24,10 @@ const codeInput = $<HTMLInputElement>('code');
 const lock = $('lock');
 const big = $('big');
 
-/** Slightly longer than the server's 500 ms, so network jitter does not cost valid shots. */
-const COOLDOWN_MS = 560;
+/** Added to the server's cooldown, so network jitter does not cost valid shots. */
+const JITTER_MS = 60;
+/** Time to enjoy the last blow before the results cover the screen. */
+const ENDING_MS = 1900;
 /** Rest between detections so the phone stays cooler. */
 const MIN_GAP_MS = 30;
 const MESSAGE_MS = 750;
@@ -42,7 +44,11 @@ let rig: Rig | null = null;
 let mode: 'off' | 'check' | 'count' | 'live' | 'over' = 'off';
 let clock: Clocks | null = null;
 /** The finished round, kept on screen even if the rival leaves. */
-let result: { s: RoomState; me: Player; foe: Player } | null = null;
+let result: { s: RoomState; me: Player } | null = null;
+let ending = 0;
+/** The weapon the player picked. The Titan role swaps it out only for the round. */
+let chosen: OwnWeapon = 'pulse';
+let lastScanned = '';
 let lastSecond = 0;
 let askedOver = 0;
 let wasOut = false;
@@ -51,6 +57,8 @@ let cameraAllowed = false;
 /** The rival's shirt, learned before the match. Without it nothing counts as a hit. */
 let rival: { id: string; shirt: Tone } | null = null;
 let learning: Tone[] | null = null;
+/** Whose shirt is being scanned, fixed at the tap. */
+let scanning: Player | undefined;
 let lockNote = '';
 let state: RoomState | null = null;
 let busy = false;
@@ -71,9 +79,14 @@ let session = 0;
 
 const show = (id: string) => screens.forEach((s) => s.toggleAttribute('hidden', s.id !== id));
 const me = () => state?.players.find((p) => p.id === room.me);
+/** The other player of a duel. */
 const foe = () => state?.players.find((p) => p.id !== room.me);
+const player = (id: string | null) => state?.players.find((p) => p.id === id);
+const hunting = () => state?.mode === 'hunt';
+const cooldown = () => (me()?.cooldownMs ?? 500) + JITTER_MS;
+const isEnemy = (p: Player) => !hunting() || (p.role === 'hunter') !== (me()?.role === 'hunter');
 
-const netText = (e: unknown) => t(e instanceof NetError && ['not_found', 'full', 'busy', 'gone'].includes(e.code) ? (e.code as Key) : 'network');
+const netText = (e: unknown) => t(e instanceof NetError && ['not_found', 'full', 'playing', 'busy', 'gone'].includes(e.code) ? (e.code as Key) : 'network');
 
 // ---------- Home and lobby ----------
 
@@ -130,15 +143,17 @@ function preload() {
 }
 
 function renderPlayers() {
-  const rows = [1, 2].map((slot) => {
-    const p = state!.players.find((x) => x.slot === slot);
+  const { players } = state!;
+  const seats = Math.max(2, players.length);
+  const rows = Array.from({ length: seats }, (_, i) => {
+    const p = players[i];
     const li = document.createElement('li');
-    const tag = document.createElement('small');
     if (!p) {
       li.className = 'empty';
       li.textContent = t('waiting');
       return li;
     }
+    const tag = document.createElement('small');
     li.className = p.id === room.me ? 'me' : 'foe';
     li.textContent = p.name;
     tag.textContent = !p.online ? t('offline') : p.ready ? t('ready') : p.id === room.me ? t('thisPhone') : t('inRoom');
@@ -147,21 +162,32 @@ function renderPlayers() {
     return li;
   });
   $('players').replaceChildren(...rows);
+  $('players').classList.toggle('many', seats > 2);
+  $('goal').textContent = t(hunting() ? 'goalHunt' : 'goal');
+  $('goalNote').textContent = t(hunting() ? 'shirts' : 'goalMore');
 }
 
 room.onState = (s) => {
-  const had = foe();
+  const before = state?.players ?? [];
+  const was = state;
   state = s;
-  clock = clocks(s, me(), foe());
+  // A last blow stops the clock where it stood.
+  if (!clock || mode !== 'live' || s.phase !== 'over') clock = clocks(s);
   renderPlayers();
   renderHud(s, me(), foe());
+  arm();
+  const titan = s.players.find((p) => p.role === 'titan');
+  if (titan) fx.titanHealth = titan.health / titan.full;
   if (mode === 'off') return;
   if (s.phase === 'live') {
     if (mode === 'check' || mode === 'over' || (mode === 'live' && (s.startsIn ?? 0) > 500)) startCountdown(s.startsIn ?? 0);
-  } else if (s.phase === 'over') finish();
-  else if (mode === 'over') showResults();
+  } else if (s.phase === 'over') {
+    if (mode === 'live' && s.mode === 'hunt' && was?.phase === 'live') lastBlow(s);
+    else if (!ending) finish();
+  } else if (mode === 'over') showResults();
   else if (mode !== 'check') startCheck();
-  if (had && !foe() && mode !== 'over') say(t('foeLeft'), '', 2500);
+  const gone = before.find((p) => p.id !== room.me && !s.players.some((q) => q.id === p.id));
+  if (gone && mode !== 'over') say(t('leftRoom', gone.name), '', 2200);
   renderCheck();
 };
 room.onHit = (h) => onHit(h);
@@ -228,7 +254,10 @@ async function begin() {
 function stopCamera() {
   session++;
   mode = 'off';
+  clearTimeout(ending);
+  ending = 0;
   result = null;
+  $('role').hidden = true;
   $('results').hidden = true;
   $('game').classList.remove('out', 'safe', 'low');
   clearTimeout(detectTimer);
@@ -268,14 +297,50 @@ async function detectLoop(id: number) {
 const LOOKS = 4;
 const LOCK_STORE = 'house-titans-lock';
 
-/** Null when nobody is there. Everyone under the crosshair must be the rival, or the answer is not "rival". */
-function aim(seen: Seen): { box: Box; who: Verdict } | null {
+interface Aim { box: Box; who: 'enemy' | 'friend' | 'other' | 'unclear'; id: string | null }
+
+const badges = () => state!.players.flatMap((p) => (p.shirt ? [{ id: p.id, shirt: p.shirt }] : []));
+
+/** Null when nobody is there. Several people under the crosshair must all be the same answer, or it is unclear. */
+function aim(seen: Seen): Aim | null {
   const there = under(seen.people, innerWidth / 2, innerHeight / 2);
   if (!there.length) return null;
   const box = there.reduce((m, b) => (b.score > m.score ? b : m));
-  if (!seen.look || !rival || rival.id !== foe()?.id) return { box, who: 'unclear' };
+  const answer = (who: Aim['who'], id: string | null = null): Aim => ({ box, who, id });
+  if (!seen.look) return answer('unclear');
+  if (hunting()) {
+    const known = badges();
+    const found = there.map((b) => identify(seen.look!, onLook(b, seen), known));
+    const p = player(found[0].id);
+    if (!p) return answer(found.every((f) => f.other) ? 'other' : 'unclear');
+    // My own colour on someone else is not a player.
+    if (p.id === room.me || found.some((f) => f.id !== p.id)) return answer('unclear');
+    return answer(isEnemy(p) ? 'enemy' : 'friend', p.id);
+  }
+  if (!locked()) return answer('unclear');
   const all = there.map((b) => judge(seen.look!, onLook(b, seen), rival!.shirt));
-  return { box, who: all.every((w) => w === 'rival') ? 'rival' : all.includes('rival') ? 'unclear' : all.includes('other') ? 'other' : 'unclear' };
+  return all.every((w) => w === 'rival') ? answer('enemy', rival!.id) : answer(all.every((w) => w === 'other') ? 'other' : 'unclear');
+}
+
+/** Puts the armour on the Titan player, wherever they are in the picture. */
+function dressTitan(seen: Seen) {
+  if (!fx.armor) return;
+  const titan = hunting() && (mode === 'live' || mode === 'count') ? state!.players.find((p) => p.role === 'titan') : undefined;
+  let box: Box | null = null;
+  if (titan && titan.id !== room.me && seen.look) {
+    const known = badges();
+    const all = seen.people.filter((b) => identify(seen.look!, onLook(b, seen), known).id === titan.id);
+    // Two people in the Titan's colour: no armour rather than a wrong one.
+    if (all.length === 1) box = all[0];
+  }
+  fx.armor.track(box, !!box && box.y + box.h > seen.region.y + seen.region.h * 0.97);
+}
+
+/** Hunts: the next player whose shirt this phone should scan. Each phone starts with a different one. */
+function toScan(): Player | undefined {
+  const all = state!.players;
+  const at = all.findIndex((p) => p.id === room.me);
+  return [...all.slice(at + 1), ...all.slice(0, at)].find((p) => !p.shirt);
 }
 
 function setLock(shirt: Tone | null) {
@@ -301,12 +366,28 @@ function study(seen: Seen) {
   const shirt = look ? settle(learning) : null;
   learning = null;
   lockNote = shirt ? '' : t('lockFail');
-  setLock(shirt);
+  if (hunting()) {
+    if (shirt) void share(shirt);
+  } else setLock(shirt);
   if (shirt) {
     sfx.equip('rail');
     buzz([40]);
   } else sfx.miss();
   renderCheck();
+}
+
+async function share(shirt: Tone) {
+  const p = scanning;
+  if (!p) return;
+  try {
+    await room.shirt(p.id, shirt);
+    lastScanned = p.id;
+  } catch (e) {
+    const code = e instanceof NetError ? e.code : '';
+    lockNote = code.startsWith('taken:') ? t('taken', code.slice(6)) : netText(e);
+    sfx.miss();
+    renderCheck();
+  }
 }
 
 function applyBoxes(seen: Seen) {
@@ -316,15 +397,19 @@ function applyBoxes(seen: Seen) {
   rate = rate * 0.8 + (1000 / Math.max(1, now - lastDetect)) * 0.2;
   lastDetect = now;
   const at = aim(seen);
-  // While choosing a rival, any person lights the crosshair.
-  const lit = !!at && (at.who === 'rival' || !locked());
+  dressTitan(seen);
+  // While scanning a shirt, any person lights the crosshair.
+  const choosing = mode === 'check' && (hunting() ? !!toScan() : !locked());
+  const lit = !!at && (at.who === 'enemy' || choosing || (mode === 'check' && !!at.id));
   fx.track(lit ? at.box : null);
   $('reticle').classList.toggle('on', lit);
   $('reticle').classList.toggle('no', !!at && !lit);
   if (mode === 'check') $<HTMLButtonElement>('lockOn').disabled = !at || !foe() || !!learning;
+  // Names the player under the crosshair, so a wrong scan is noticed before the fight.
+  const named = hunting() && !choosing ? player(at?.id ?? null) : undefined;
   if (now > messageUntil) {
     lock.className = '';
-    lock.textContent = '';
+    lock.textContent = !named ? '' : mode === 'check' ? named.name : at!.who === 'friend' ? t('friend', named.name) : '';
   }
   renderDebug();
 }
@@ -354,12 +439,12 @@ function watchSpeed(dt: number) {
 // ---------- Match flow ----------
 
 const locked = () => !!rival && rival.id === foe()?.id;
-const isOut = () => mode === 'live' && !!clock && performance.now() < clock.meOut;
+const isOut = () => mode === 'live' && !!clock && performance.now() < clock.out[room.me];
 
 /** Follows the server clock: warnings, coming back, and asking for the result when time is up. */
 function watchClock(now: number) {
   if (!clock || !state) return;
-  const left = tickHud(clock, state, mode === 'live');
+  const left = tickHud(clock, state, mode === 'live', me(), foe());
   if (mode !== 'live') return;
   if (wasOut && !isOut()) {
     sfx.back();
@@ -374,24 +459,40 @@ function watchClock(now: number) {
     if (left <= 10 && left > 0) sfx.beep();
     lastSecond = left;
   }
-  if (left === 0 && now - askedOver > 700) {
+  if (left === 0 && !ending && now - askedOver > 700) {
     askedOver = now;
     void room.sync();
   }
 }
 
+/** A hunt decided by a hit: let the moment play before the results. */
+function lastBlow(s: RoomState) {
+  if (ending) return;
+  ending = window.setTimeout(finish, ENDING_MS);
+  const fell = s.side === 'hunters';
+  if (fell) {
+    fx.eliminate();
+    sfx.shieldBreak();
+  }
+  sfx.eliminate();
+  buzz([60, 40, 260]);
+  banner($('game'), t(fell ? 'titanDown' : 'allFell'), '');
+}
+
 /** The server declared the round over. */
 function finish() {
-  const [m, f] = [me(), foe()];
-  if (m && f) result = { s: state!, me: m, foe: f };
+  clearTimeout(ending);
+  ending = 0;
+  const m = me();
+  if (m) result = { s: state!, me: m };
   if (mode !== 'over') {
     mode = 'over';
     clearTimeout(countTimer);
     fx.clear();
     big.textContent = lock.textContent = '';
     $('game').querySelector('.banner')?.remove();
-    const w = state!.winner;
-    sfx.over(w === null ? 'draw' : w === room.me ? 'win' : 'lose');
+    $('role').hidden = true;
+    if (m) sfx.over(outcome(state!, m));
     buzz([80, 60, 160]);
   }
   showResults();
@@ -402,12 +503,15 @@ function showResults() {
   $('results').hidden = false;
   $('check').hidden = true;
   $('game').classList.remove('out', 'safe', 'low');
-  renderResults(result.s, result.me, result.foe, !!foe(), !!me()?.ready, !!foe()?.ready);
+  renderResults(result.s, result.me, state!);
 }
 
 function startCheck() {
   const paused = mode === 'over';
   mode = 'check';
+  clearTimeout(ending);
+  ending = 0;
+  $('role').hidden = true;
   $('results').hidden = true;
   if (paused) startLoops();
   clearTimeout(countTimer);
@@ -420,25 +524,82 @@ function renderCheck() {
   $('check').toggleAttribute('hidden', mode !== 'check');
   if (mode !== 'check') return;
   const mine = !!me()?.ready;
-  const other = foe();
-  const on = locked();
-  const name = other?.name ?? '';
-  $('checkTitle').textContent = !other ? t('waitJoin') : mine ? t('waitFor', name) : on ? t('lockedOn', name) : t('lockTitle', name);
-  $('checkText').textContent = !other ? '' : mine ? t('bothReady') : on ? t('aimFriend', name) : learning ? t('lockHold') : lockNote || t('lockText', name);
-  $('chip').hidden = !on;
-  if (on) $('chip').style.background = css(rival!.shirt);
-  $('lockOn').hidden = on;
-  $('ready').hidden = !on;
-  $('relock').hidden = !on || mine;
+  const hunt = hunting();
+  const target = hunt ? toScan() : foe();
+  const done = hunt ? !target && !!me()?.shirt : locked();
+  const name = target?.name ?? '';
+  const chipOf = (e: HTMLElement, shirt: Tone | null) => (e.style.background = shirt ? css(shirt) : '');
+  $('lockOn').hidden = done || (hunt && !target);
+  $('ready').hidden = !done;
   $('ready').textContent = t(mine ? 'notReady' : 'imReady');
+  $('chip').hidden = hunt || !done;
+  $('roster').hidden = !hunt;
+  if (!hunt) {
+    if (done) chipOf($('chip'), rival!.shirt);
+    $('checkTitle').textContent = !target ? t('waitJoin') : mine ? t('waitFor', name) : done ? t('lockedOn', name) : t('lockTitle', name);
+    $('checkText').textContent = !target ? '' : mine ? t('bothReady') : done ? t('aimFriend', name) : learning ? t('lockHold') : lockNote || t('lockText', name);
+    $('lockOn').textContent = t('lockBtn');
+    $('relock').textContent = t('relock');
+    $('relock').hidden = !done || mine;
+    return;
+  }
+  const { players } = state!;
+  $('roster').replaceChildren(...players.map((p) => {
+    const li = document.createElement('li');
+    const chip = document.createElement('i');
+    chipOf(chip, p.shirt);
+    const label = document.createElement('span');
+    label.textContent = p.name;
+    li.append(chip, label);
+    li.className = `${p.shirt ? 'known' : ''} ${p.ready ? 'rdy' : ''}`;
+    return li;
+  }));
+  // Whoever stands before me in the list scans my shirt.
+  const at = players.findIndex((p) => p.id === room.me);
+  const scanner = players[(at + players.length - 1) % players.length]?.name ?? '';
+  const ready = players.filter((p) => p.ready).length;
+  $('checkTitle').textContent = target ? t('scanTitle', name) : !done ? t('scanWait') : mine ? t('readyCount', ready, players.length) : t('scanDone');
+  $('checkText').textContent = learning ? t('lockHold') : lockNote || (target ? t('scanText', name) : !done ? t('scanWaitText', scanner) : mine ? t('huntReady') : t('scanDoneText'));
+  $('lockOn').textContent = t('scanBtn', name);
+  const redo = player(lastScanned);
+  $('relock').textContent = redo ? t('rescan', redo.name) : '';
+  $('relock').hidden = !redo?.shirt || mine;
+}
+
+/** The Titan gets its own cannon for the round; everyone else keeps the weapon they picked. */
+function arm() {
+  if (!rig) return;
+  rig.cooldownMs = cooldown();
+  const want = state?.phase === 'live' && me()?.role === 'titan' ? 'siege' : chosen;
+  if (rig.target === want) return;
+  rig.select(want, performance.now());
+  if (mode !== 'off') sfx.equip(want);
+}
+
+function announceRole() {
+  const m = me();
+  const titan = state?.players.find((p) => p.role === 'titan');
+  $('role').hidden = !hunting() || !titan || !m;
+  if (!titan || !m) return;
+  const mine = titan === m;
+  $('role').className = mine ? 'titan' : '';
+  $('roleTitle').textContent = mine ? t('beTitan') : t('beHunter', titan.name);
+  $('roleText').textContent = t(mine ? 'beTitanText' : 'beHunterText');
+  sfx.giant();
+  if (mine) buzz([200, 80, 200]);
+  // Built during the countdown, when a short pause does no harm. The game works without it.
+  if (!mine && !fx.armor) void import('./armor').then(({ Armor }) => (fx.armor ??= new Armor())).catch((e) => console.warn('Armour unavailable', e));
 }
 
 function startCountdown(ms: number) {
   const paused = mode === 'over';
   mode = 'count';
   clearTimeout(countTimer);
+  clearTimeout(ending);
+  ending = 0;
   $('results').hidden = true;
   result = null;
+  if (ms > 0) announceRole();
   streak = lastSecond = 0;
   wasOut = false;
   if (paused) startLoops();
@@ -448,6 +609,7 @@ function startCountdown(ms: number) {
     const left = Math.ceil((end - performance.now()) / 1000);
     if (left <= 0) {
       mode = 'live';
+      $('role').hidden = true;
       if (ms > 0) {
         sfx.go();
         buzz([120]);
@@ -463,7 +625,7 @@ function startCountdown(ms: number) {
 
 function say(text: string, cls: string, ms: number) {
   big.textContent = text;
-  big.className = cls || (/^\d$/.test(text) ? '' : 'hurt');
+  big.className = cls || (/^\d+$/.test(text) ? '' : 'hurt');
   big.getAnimations().forEach((a) => a.cancel());
   big.animate(
     [{ opacity: 0, transform: 'scale(1.7)' }, { opacity: 1, transform: 'scale(1)', offset: 0.18 }, { opacity: 1, offset: 0.7 }, { opacity: 0 }],
@@ -480,7 +642,7 @@ function note(text: string, hit = false) {
 
 async function shoot() {
   const now = performance.now();
-  if (mode !== 'live' || isOut() || now - lastShot < COOLDOWN_MS) return;
+  if (mode !== 'live' || ending || isOut() || now - lastShot < cooldown()) return;
   lastShot = now;
   const id = session;
   // The frame is captured at the tap, so the shot is judged on what was under the crosshair then.
@@ -499,17 +661,20 @@ async function shoot() {
     return;
   }
   if (id !== session) return;
-  const target = at?.who === 'rival' ? at.box : null;
-  // A shielded or absent rival gives no hit feedback; the server has the final word.
-  const guard = clock && now < clock.foeOut ? 'foeOut' : clock && now < clock.foeSafe ? 'foeSafe' : null;
+  const target = at?.who === 'enemy' ? at.box : null;
+  const targetId = target ? at!.id : null;
+  const them = player(targetId);
+  // A shielded or absent enemy gives no hit feedback; the server has the final word.
+  const guard = clock && them && now < clock.out[them.id] ? 'targetOut' : clock && them && now < clock.safe[them.id] ? 'targetSafe' : null;
   if (target && guard) {
     fx.miss();
     sfx.miss();
-    note(t(guard));
+    note(t(guard, them!.name));
   } else if (target) {
     streak = now - streakAt < STREAK_MS ? streak + 1 : 1;
     streakAt = now;
-    fx.impact(target, state!.rules.damage, kind);
+    fx.impact(target, me()!.damage, kind);
+    if (them?.role === 'titan') fx.armor?.hit();
     sfx.impact(streak, kind);
     buzz([25, 30, 55]);
     note(streak > 1 ? t('streak', streak) : t('hit'), true);
@@ -517,18 +682,19 @@ async function shoot() {
     streak = 0;
     fx.miss();
     sfx.miss();
-    note(t(!at ? 'miss' : !locked() ? 'noLock' : at.who === 'other' ? 'other' : 'unclear'));
+    note(!at ? t('miss') : at.who === 'friend' ? t('friend', player(at.id)?.name ?? '') : t(!hunting() && !locked() ? 'noLock' : at.who === 'other' ? (hunting() ? 'stranger' : 'other') : 'unclear'));
   }
   try {
-    const r = await room.shoot(!!target);
+    const r = await room.shoot(targetId);
     if (id !== session) return;
-    if (r.out) {
-      const name = foe()?.name ?? '';
+    if (r.out && r.state?.phase === 'live') {
+      const name = them?.name ?? '';
+      const turned = them?.role === 'hunter';
       fx.eliminate();
       sfx.eliminate();
       buzz([60, 40, 200]);
-      banner($('game'), t('elim'), t('elimText', name));
-    } else if (target && !guard && !r.ok) note(t('notCounted'));
+      banner($('game'), t(turned ? 'fell' : 'elim'), t(turned ? 'fellText' : 'elimText', name));
+    } else if (targetId && !guard && !r.ok) note(t('notCounted'));
   } catch (e) {
     if (id !== session) return;
     if (target) note(t('noLink'));
@@ -537,7 +703,15 @@ async function shoot() {
 }
 
 function onHit(h: HitEvent) {
-  if (h.target !== room.me || mode !== 'live') return;
+  if (mode !== 'live') return;
+  if (h.target !== room.me) {
+    // Everyone hears about a fallen hunter; the shooter already has a banner.
+    if (h.out && h.was === 'hunter' && h.by !== room.me && h.state.phase === 'live') {
+      banner($('game'), t('fell'), t('fellText', player(h.target)?.name ?? ''));
+      sfx.giant();
+    }
+    return;
+  }
   streak = 0;
   fx.hurt();
   sfx.hurt();
@@ -592,11 +766,12 @@ function resize() {
 const ICONS: Record<WeaponId, string> = {
   pulse: 'M4 12h12l3-4h26l3 5v7H34l-3 0-2 11h-8l2-11h-7l-3-4H4z',
   plasma: 'M3 8l7 3h9V7h11v3h5V6h15v16H38l-2 9h-8l1-9H19v-4h-9l-7 3 4-7z',
+  siege: 'M2 8l8-4h18l4 4h6V5h12v16H38v-3h-6l-4 4H16l-3 8H6l2-9-6-3z',
   rail: 'M2 9h26l4 2h18v9H40l-2 10h-6l1-10h-7l-4-3H2l20-4zM32 4h12v5H32z',
 };
 
 try {
-  rig = new Rig(COOLDOWN_MS);
+  rig = new Rig(cooldown());
   rig.onReady = () => mode === 'live' && sfx.ready(rig!.id);
   rig.onOverheat = () => sfx.overheat();
 } catch (e) {
@@ -604,13 +779,14 @@ try {
   document.body.classList.add('nogun');
 }
 
-function nameWeapon(id: WeaponId) {
+function nameWeapon(id: OwnWeapon) {
   $('weaponTitle').textContent = t(id);
   $('weaponLine').textContent = t(`${id}Line`);
 }
 
-function pick(id: WeaponId) {
-  if (!rig) return;
+function pick(id: OwnWeapon) {
+  if (!rig || !WEAPONS.includes(id)) return;
+  chosen = id;
   rig.select(id, performance.now());
   if (mode !== 'off' || $<HTMLDialogElement>('weaponSheet').open) sfx.equip(id);
   document.querySelectorAll<HTMLButtonElement>('#picker button').forEach((b) => b.setAttribute('aria-pressed', String(b.value === id)));
@@ -783,7 +959,7 @@ function language(next: 'he' | 'en') {
   $('lang').textContent = next === 'he' ? 'EN' : 'עב';
   document.querySelectorAll<HTMLButtonElement>('#langRow button').forEach((b) => b.setAttribute('aria-pressed', String(b.value === next)));
   renderInstall();
-  if (rig) nameWeapon(rig.target);
+  if (rig) nameWeapon(chosen);
   if (state) {
     renderPlayers();
     renderCheck();
@@ -814,7 +990,7 @@ $('picker').append(
 );
 $('swap').addEventListener('click', () => {
   if (!rig) return;
-  pick(WEAPONS[(WEAPONS.indexOf(rig.target) + 1) % WEAPONS.length]);
+  pick(WEAPONS[(WEAPONS.indexOf(chosen) + 1) % WEAPONS.length]);
 });
 $('armory').addEventListener('pointermove', (e) => (e.buttons || e.pointerType === 'touch') && rig?.drag(e.movementX));
 
@@ -844,7 +1020,8 @@ $('start').addEventListener('click', () => {
 $('allow').addEventListener('click', () => void begin());
 $('permBack').addEventListener('click', openLobby);
 $('rematch').addEventListener('click', async () => {
-  if (!foe()) {
+  if (state?.phase !== 'over') {
+    if (foe()) return startCheck();
     stopCamera();
     return openLobby();
   }
@@ -870,11 +1047,14 @@ $('invite').addEventListener('click', async () => {
 });
 $('lockOn').addEventListener('click', () => {
   learning = [];
+  scanning = hunting() ? toScan() : undefined;
   lockNote = '';
   $<HTMLButtonElement>('lockOn').disabled = true;
   renderCheck();
 });
 $('relock').addEventListener('click', () => {
+  lockNote = '';
+  if (hunting()) return void room.shirt(lastScanned, null).catch((e) => ($('checkText').textContent = netText(e)));
   setLock(null);
   renderCheck();
 });

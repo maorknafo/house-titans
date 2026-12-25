@@ -1,23 +1,27 @@
 import { RealtimeClient } from '@supabase/realtime-js';
+import type { Tone } from './shirt';
 
 const URL_BASE = import.meta.env.VITE_SUPABASE_URL as string;
 const KEY = import.meta.env.VITE_SUPABASE_KEY as string;
 const STORE = 'house-titans-seat';
 const SYNC_MS = 9000;
 
+export type Role = 'duelist' | 'titan' | 'hunter' | 'minion';
 export interface Player {
   id: string; slot: number; name: string; ready: boolean; online: boolean;
   hits: number; elims: number; shots: number; health: number;
+  role: Role; full: number; damage: number; cooldownMs: number; shirt: Tone | null;
   /** Milliseconds until this player returns, and until protection ends. */
   outIn: number; safeIn: number;
 }
-export interface Rules { health: number; damage: number; cooldownMs: number; outMs: number; safeMs: number; roundMs: number }
 export interface RoomState {
   code: string; phase: 'lobby' | 'live' | 'over'; startsIn: number | null; endsIn: number | null; at: number;
-  rules: Rules; winner: string | null; players: Player[];
+  /** Three or more players hunt a Titan; two fight a duel. */
+  mode: 'duel' | 'hunt'; maxPlayers: number; outMs: number;
+  winner: string | null; side: 'titan' | 'hunters' | null; players: Player[];
 }
-export interface HitEvent { by: string; target: string; out: boolean; hits: number; state: RoomState }
-export interface ShotResult { ok: boolean; hit?: boolean; out?: boolean; hits: number; reason?: string; state?: RoomState }
+export interface HitEvent { by: string; target: string; out: boolean; damage: number; was: Role; state: RoomState }
+export interface ShotResult { ok: boolean; hit?: boolean; out?: boolean; reason?: string; state?: RoomState }
 interface Seat { player: string; secret: string; topic: string }
 
 /** `code` is a server rule such as "full", or "network" when the server was not reached. */
@@ -143,8 +147,14 @@ export class Room {
     this.accept(await rpc<RoomState>('set_ready', { ...this.auth(), p_ready: on }));
   }
 
-  async shoot(hit: boolean) {
-    const r = await rpc<ShotResult>('shoot', { ...this.auth(), p_hit: hit });
+  /** Shares the shirt colour of a player this phone has just scanned. */
+  async shirt(target: string, shirt: Tone | null) {
+    this.accept(await rpc<RoomState>('set_shirt', { ...this.auth(), p_target: target, p_shirt: shirt }));
+  }
+
+  /** `target` is the player this phone recognised, or null for a miss. */
+  async shoot(target: string | null) {
+    const r = await rpc<ShotResult>('shoot', { ...this.auth(), p_target: target });
     if (r.state) this.accept(r.state);
     return r;
   }

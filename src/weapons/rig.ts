@@ -3,7 +3,9 @@ import { clamp, smooth, Spring } from '../spring';
 import { Kit, studio } from './kit';
 import { makeModel, type Model, type WeaponId } from './models';
 
-export const WEAPONS: WeaponId[] = ['pulse', 'plasma', 'rail'];
+/** Weapons a player can choose. The Titan's own cannon is handed out by its role. */
+export type OwnWeapon = Exclude<WeaponId, 'siege'>;
+export const WEAPONS: OwnWeapon[] = ['pulse', 'plasma', 'rail'];
 
 const DEPTH = 2.05;
 const LOWER_MS = 170;
@@ -57,7 +59,7 @@ export class Rig {
   private spinY = 0.35;
   private spinV = 0;
 
-  constructor(private readonly cooldownMs: number) {
+  constructor(public cooldownMs: number) {
     this.renderer = new THREE.WebGLRenderer({ canvas: this.canvas, alpha: true, antialias: true, powerPreference: 'high-performance' });
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = 1.15;
@@ -91,6 +93,7 @@ export class Rig {
     this.holder.clear();
     this.holder.add(m);
     m.muzzle.add(this.light);
+    this.light.color.set(id === 'siege' ? 0xff6a24 : 0x59dcff);
     m.onEquip();
     this.heat = 0;
     this.hot = false;
@@ -229,7 +232,7 @@ export class Rig {
     const breath = Math.sin(now / 1150) * 0.006 + Math.sin(now / 2630) * 0.004;
     this.step += dt * (5.5 + this.walk * 5);
     const bob = this.walk * 0.032;
-    h.scale.setScalar(this.id === 'plasma' ? 0.78 : 0.88);
+    h.scale.setScalar(this.id === 'siege' ? 0.74 : this.id === 'plasma' ? 0.78 : 0.88);
     h.position.set(
       this.rest.x + sx * 0.09 + s * 0.12 + Math.sin(this.step) * bob,
       this.rest.y + breath + sy * 0.05 - Math.abs(Math.cos(this.step)) * bob - (1 - e) * 0.85,

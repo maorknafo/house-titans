@@ -1,4 +1,5 @@
 import { prefs } from './prefs';
+import type { Armor } from './armor';
 import { type Box, type Rect, toVideo } from './geometry';
 import { clamp, Spring } from './spring';
 import type { Point, Rig } from './weapons/rig';
@@ -62,7 +63,7 @@ interface Shard { x: number; y: number; vx: number; vy: number; age: number; lif
 interface Label { text: string; age: number; dx: number; at: Anchor; big: boolean }
 interface Dissolve { age: number; box: Box; cols: number; rows: number; cells: { c: number; r: number; color: string; delay: number; dx: number; dy: number }[] }
 
-const SHOT_LIFE: Record<WeaponId, number> = { pulse: 0.09, plasma: 0.17, rail: 0.4 };
+const SHOT_LIFE: Record<WeaponId, number> = { pulse: 0.09, plasma: 0.17, rail: 0.4, siege: 0.21 };
 
 /**
  * All 2D light, energy and particle effects, drawn over the camera and the weapon.
@@ -126,6 +127,7 @@ export class Effects {
   }
 
   clear() {
+    this.g.clearRect(0, 0, this.w, this.h);
     this.goal = null;
     this.lost = 9;
     this.shots = [];
@@ -140,6 +142,7 @@ export class Effects {
     this.cracks = [];
     this.mark.age = this.wash.age = this.hurtAge = 9;
     this.shimmer = this.slow = 0;
+    this.armor?.clear();
   }
 
   // ---------- Target following ----------
@@ -197,8 +200,8 @@ export class Effects {
     this.flashes.push({ kind, age: 0, seed });
     this.shots.push({ kind, from, age: 0, done: false, seed });
     this.shimmer = 1;
-    const heavy = kind === 'plasma';
-    this.spray(from, heavy ? 16 : 10, 420, kind === 'rail' ? ICE : CYAN, 0.32, false, -Math.PI / 2 - 0.5, 1.5);
+    const heavy = kind === 'plasma' || kind === 'siege';
+    this.spray(from, heavy ? 16 : 10, 420, kind === 'rail' ? ICE : kind === 'siege' ? FOE : CYAN, 0.32, false, -Math.PI / 2 - 0.5, 1.5);
     this.spray(from, heavy ? 8 : 5, 300, EMBER, 0.5, false, -Math.PI / 2, 2.4);
     for (let i = 0; i < (heavy ? 6 : 3); i++) this.puffAt(from, heavy ? 34 : 20, heavy ? 0.55 : 0.36);
   }
@@ -227,7 +230,8 @@ export class Effects {
     this.shields = this.shields.slice(-1);
     this.shields.push({ age: 0, at, size, reach: Math.max(60, ...cells.map((c) => c.d)), cells });
     const c = { x: this.w / 2, y: this.h / 2 };
-    const n = kind === 'plasma' ? 1.5 : 1;
+    const n = kind === 'siege' ? 2 : kind === 'plasma' ? 1.5 : 1;
+    if (kind === 'siege') this.rings.push({ age: 0, life: 0.45, reach: Math.max(w, h) * 0.7, color: FOE, at });
     this.spray(c, 20 * n, 640, FOE, 0.55, true);
     this.spray(c, 12 * n, 780, ICE, 0.4, true);
     this.spray(c, 8, 320, EMBER, 0.8, true);
@@ -343,6 +347,7 @@ export class Effects {
     g.clearRect(0, 0, this.w, this.h);
     const muzzle = rig?.muzzle();
     if (muzzle) this.drawShimmer(muzzle, dt, rig!.overheated);
+    this.drawArmor(dt);
     this.drawDissolves(dt);
     if (muzzle && rig!.overheated && (this.steam -= dt) < 0) {
       this.steam = 0.07;
@@ -415,12 +420,14 @@ export class Effects {
     for (const f of this.flashes) {
       const t = f.age / 0.17;
       const k = (1 - t) ** 2;
-      const big = f.kind === 'plasma' ? 1.5 : f.kind === 'rail' ? 1.15 : 1;
+      const siege = f.kind === 'siege';
+      const [hue, core, wash] = siege ? [FOE, this.glow.foe, this.glow.washFoe] : [CYAN, this.glow.cyan, this.glow.wash];
+      const big = siege ? 2.1 : f.kind === 'plasma' ? 1.5 : f.kind === 'rail' ? 1.15 : 1;
       // Layers: wide bloom, coloured body, white core, star streaks, pressure ring.
-      if (!prefs.lessFlash) this.light(this.glow.wash, m.x, m.y, 170 * big, k * 0.9);
-      this.light(this.glow.cyan, m.x, m.y, (44 + 34 * t) * big, k * 1.2);
-      this.light(this.glow.cyan, m.x, m.y, 20 * big, k * 2);
-      const spikes = f.kind === 'pulse' ? 5 : f.kind === 'plasma' ? 8 : 2;
+      if (!prefs.lessFlash) this.light(wash, m.x, m.y, 170 * big, k * 0.9);
+      this.light(core, m.x, m.y, (44 + 34 * t) * big, k * 1.2);
+      this.light(core, m.x, m.y, 20 * big, k * 2);
+      const spikes = f.kind === 'pulse' ? 5 : f.kind === 'rail' ? 2 : 8;
       g.save();
       g.translate(m.x, m.y);
       g.rotate(f.kind === 'rail' ? 0 : f.seed * TAU);
@@ -429,8 +436,8 @@ export class Effects {
         const l = (f.kind === 'rail' ? 150 : 62) * big * (0.55 + 0.45 * Math.abs(Math.sin(f.seed * 40 + i * 2.1))) * (0.7 + 0.5 * t);
         const s = g.createLinearGradient(0, 0, l, 0);
         s.addColorStop(0, '#ffffff');
-        s.addColorStop(0.35, rgba(CYAN, 0.8));
-        s.addColorStop(1, rgba(CYAN, 0));
+        s.addColorStop(0.35, rgba(hue, 0.8));
+        s.addColorStop(1, rgba(hue, 0));
         g.fillStyle = s;
         g.globalAlpha = k;
         g.beginPath();
@@ -480,18 +487,19 @@ export class Effects {
         line(a, b, 9 * thin, rgba(CYAN, 1), 0.75 * fade);
         line(a, b, 3.4 * thin, '#ffffff', fade);
         this.light(this.glow.cyan, b.x, b.y, 24 * thin, fade);
-      } else if (s.kind === 'plasma') {
+      } else if (s.kind !== 'rail') {
         const p = clamp(t) ** 0.85;
+        const [size, core, wash] = s.kind === 'siege' ? [1.7, this.glow.foe, this.glow.washFoe] : [1, this.glow.cyan, this.glow.wash];
         const fade = 1 - clamp((t - 1) * 1.6);
         for (let i = 7; i >= 0; i--) {
           const q = at(Math.max(0, p - i * 0.055));
-          const r = (30 - i * 2.6) * (1 - p * 0.55);
+          const r = size * (30 - i * 2.6) * (1 - p * 0.55);
           const a = this.time * 44 + i * 0.9 + s.seed * 6;
-          this.light(this.glow.cyan, q.x + Math.cos(a) * i * 1.7, q.y + Math.sin(a) * i * 1.7, r, (1 - i / 8) * 0.75 * fade);
+          this.light(core, q.x + Math.cos(a) * i * 1.7, q.y + Math.sin(a) * i * 1.7, r, (1 - i / 8) * 0.75 * fade);
         }
         const h = at(p);
-        this.light(this.glow.wash, h.x, h.y, 90 * (1 - p * 0.5), 0.8 * fade);
-        this.light(this.glow.cyan, h.x, h.y, 17 * (1 - p * 0.5), 1.4 * fade);
+        this.light(wash, h.x, h.y, size * 90 * (1 - p * 0.5), 0.8 * fade);
+        this.light(core, h.x, h.y, size * 17 * (1 - p * 0.5), 1.4 * fade);
       } else {
         const from = muzzle ?? s.from;
         const k = (1 - clamp(t / 1.7)) ** 2;
@@ -729,6 +737,21 @@ export class Effects {
         g.globalCompositeOperation = 'source-over';
       }
     }
+  }
+
+  /** Set while a Titan is in play. Health runs from 1 to 0. */
+  armor: Armor | null = null;
+  titanHealth = 1;
+  private smolder = 0;
+  private drawArmor(dt: number) {
+    const at = this.armor?.draw(this.g, dt, this.glow.foe);
+    this.g.globalAlpha = 1;
+    // The more it has suffered, the more it smokes and sparks.
+    if (!at || this.titanHealth > 0.6 || (this.smolder -= dt) > 0) return;
+    this.smolder = 0.1 + this.titanHealth * 0.4;
+    const p = { x: at.x + rnd(-1, 1) * at.u, y: at.y - rnd(0, 0.8) * at.u };
+    this.puffAt(p, clamp(at.u * 0.4, 8, 34), 0.5);
+    if (this.titanHealth < 0.35) this.spray(p, 6, 240, EMBER, 0.6, false);
   }
 
   private drawTarget() {

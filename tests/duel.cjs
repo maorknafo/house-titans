@@ -49,7 +49,7 @@ const ok=(c,m)=>{console.log((c?'PASS ':'FAIL ')+m);if(!c)process.exitCode=1};
   const {Client}=require('pg');const db=new Client({connectionString:process.env.DATABASE_URL});await db.connect();
   await db.query("update game.rooms set ends_at=now()+interval '4 seconds' where code=$1",[code]);await db.end();await a.evaluate(()=>document.dispatchEvent(new Event('visibilitychange')));
   await Promise.all([a,b].map(p=>p.waitForSelector('#results:not([hidden])',{timeout:14000})));await a.waitForTimeout(1000);
-  ok(await a.$eval('#results',e=>e.className)==='win'&&await b.$eval('#results',e=>e.className)==='lose','A wins and B loses');
+  ok(await a.$eval('#results',e=>e.classList.contains('win'))&&await b.$eval('#results',e=>e.classList.contains('lose')),'A wins and B loses');
   await a.tap('#rematch');await b.waitForTimeout(900);await a.screenshot({path:D+'/d_win.png'});await b.screenshot({path:D+'/d_lose.png'});
   await b.tap('#rematch');await go();ok(await T(a,'#mine')==='0','rematch starts from zero');
  }

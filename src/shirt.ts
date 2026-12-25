@@ -55,6 +55,15 @@ function pixels(img: ImageData, r: Rect): Tone[] {
   return out;
 }
 
+/** Samples of the chest area at a few heights. */
+function chest(img: ImageData, b: Box): Tone[][] {
+  // Full figure: the shirt is high in the box. Close up: it fills the lower part.
+  const rows = b.h / b.w > 1.7 ? [0.26, 0.36, 0.46] : [0.3, 0.42, 0.55, 0.7];
+  const w = girth(b) * 0.3;
+  const h = b.h * 0.1;
+  return rows.map((at) => pixels(img, { x: b.x + b.w / 2 - w / 2, y: b.y + b.h * at - h / 2, w, h }));
+}
+
 /** Colour under the crosshair, or null when it is not one solid colour. Box and point are in image pixels. */
 export function learn(img: ImageData, b: Box, x: number, y: number): Tone | null {
   const s = Math.max(4, girth(b) * 0.24);
@@ -71,11 +80,7 @@ export function settle(looks: Tone[]): Tone | null {
 
 /** Compares the chest area of a detected person with the rival's shirt. */
 export function judge(img: ImageData, b: Box, ref: Tone): Verdict {
-  // Full figure: the shirt is high in the box. Close up: it fills the lower part.
-  const rows = b.h / b.w > 1.7 ? [0.26, 0.36, 0.46] : [0.3, 0.42, 0.55, 0.7];
-  const w = girth(b) * 0.3;
-  const h = b.h * 0.1;
-  const best = Math.max(...rows.map((at) => share(pixels(img, { x: b.x + b.w / 2 - w / 2, y: b.y + b.h * at - h / 2, w, h }), ref)));
+  const best = Math.max(...chest(img, b).map((patch) => share(patch, ref)));
   return best >= SURE ? 'rival' : best <= NOT ? 'other' : 'unclear';
 }
 
@@ -83,4 +88,31 @@ export function judge(img: ImageData, b: Box, ref: Tone): Verdict {
 export function css([u, v, light]: Tone) {
   const k = (light + 16) / 70;
   return `lab(${light.toFixed(0)} ${(u * k).toFixed(0)} ${(v * k).toFixed(0)})`;
+}
+
+/** A player's known shirt. */
+export interface Badge { id: string; shirt: Tone }
+/** Votes reach a little further than SAME, because each phone sees colour slightly differently. */
+const REACH = 21;
+const RUNNER_UP = 0.15;
+
+/** Whose shirt is this? Every chest pixel votes for the nearest known shirt; anything but a clear win has no id. */
+export function identify(img: ImageData, b: Box, badges: Badge[]): { id: string | null; other: boolean } {
+  let best = { id: null as string | null, top: 0, second: 0 };
+  for (const patch of chest(img, b)) {
+    const votes = badges.map(() => 0);
+    for (const p of patch) {
+      let near = REACH;
+      let who = -1;
+      badges.forEach((g, i) => {
+        const d = apart(p, g.shirt);
+        if (d < near) [near, who] = [d, i];
+      });
+      if (who >= 0) votes[who]++;
+    }
+    const n = Math.max(1, patch.length);
+    const order = badges.map((g, i) => ({ id: g.id, v: votes[i] / n })).sort((a, z) => z.v - a.v);
+    if (order[0] && order[0].v > best.top) best = { id: order[0].id, top: order[0].v, second: order[1]?.v ?? 0 };
+  }
+  return { id: best.top >= SURE && best.second <= RUNNER_UP ? best.id : null, other: best.top <= NOT };
 }

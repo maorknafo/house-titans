@@ -205,3 +205,33 @@ h2{margin:0;font:900 30px/1.1 Titan,sans-serif;font-variation-settings:'wdth' 78
 /* Locking on to the rival */
 #chip{display:inline-block;width:30px;height:32px;margin-inline-end:10px;vertical-align:-5px;clip-path:polygon(50% 0,100% 28%,100% 100%,0 100%,0 28%)}
 #reticle.no{stroke:#a3b1b1}#reticle.no .ring{transform:scale(1.12);opacity:.5}
+
+/* ---- Titan Hunt */
+#players.many li{height:54px;font-size:18px}#players.many{gap:2px}#players.many .foe{border-color:var(--edge)}#players li:last-child:nth-child(odd){grid-column:1/-1}
+#titan{display:none;grid-column:1/-1;justify-self:center;width:100%;max-width:324px;margin-top:2px;padding:5px 12px 8px;background:#0b1215c4;color:var(--signal);clip-path:polygon(0 0,100% 0,100% calc(100% - 10px),calc(100% - 10px) 100%,10px 100%,0 calc(100% - 10px))}
+.hunt #titan{display:block}
+#titan p{display:flex;justify-content:space-between;gap:10px;margin:0 0 3px;font:800 16px/1.2 Titan,sans-serif;color:var(--text)}
+#titanName{overflow:hidden;white-space:nowrap;text-overflow:ellipsis}#titanHealth{font-variant-numeric:tabular-nums}
+#titan .bar{direction:ltr;height:12px}.hunt #foeBar{display:none}
+.hunt .theirs b{color:var(--signal)}.hunt #link,.hunt #debug{top:calc(154px + env(safe-area-inset-top))}
+.titan #vitals:not(.low *){color:#ffb088}
+.titan.hunt #swap{visibility:hidden}
+#role{position:absolute;inset:47% 0 auto;width:min(86vw,350px);margin:auto;padding:54px 22px 20px;text-align:center;pointer-events:none;color:#141d20;background:linear-gradient(100deg,var(--bone-lit),var(--bone) 40%,#cfc8b4);clip-path:polygon(50% 0,100% 26%,100% calc(100% - 14px),calc(100% - 14px) 100%,14px 100%,0 calc(100% - 14px),0 26%);animation:drop .5s var(--out)}
+#role.titan{background:linear-gradient(100deg,#ff9a62,var(--signal) 55%,#c4460f)}
+#role h2{font-size:36px;text-wrap:balance}#role p{margin:6px 0 0;font:600 17px/1.35 Titan,sans-serif;text-wrap:balance}
+#game:has(#role:not([hidden])) :is(#reticle,#lock){visibility:hidden}
+#roster{display:flex;gap:4px;margin:0 0 12px;padding:0;list-style:none}
+#roster li{flex:1;display:flex;flex-direction:column;align-items:center;gap:4px;min-width:0;color:var(--dim);font:700 14px/1.2 Titan,sans-serif}
+#roster span{max-width:100%;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+#roster .known{color:var(--text)}#roster .rdy{color:var(--charge)}
+#roster i{width:26px;height:28px;background:var(--edge);clip-path:polygon(50% 0,100% 28%,100% 100%,0 100%,0 28%)}
+#results.hunt #final{display:block;margin-top:6px;font:800 22px/1.2 Titan,sans-serif}
+#results.hunt #stats th:first-child{color:var(--text);font-weight:700}#results.hunt #stats tr:first-child th{color:var(--dim);font-size:15px;font-weight:500;font-variation-settings:'wdth' 72}
+#results.hunt #stats :is(.titan,.minion) th:first-child{color:var(--signal)}#results.hunt #stats .self{background:#4d646c55}
+@media(prefers-reduced-motion:reduce){#role{animation:none}}
+#game.hunt:has(#check:not([hidden])) :is(#score,#titan){visibility:hidden}
+/* During the camera check the name sits above the crosshair, clear of the panel. */
+#game:has(#check:not([hidden])) #lock{inset:calc(50% - 104px) 0 auto}
+.hunt #outBox h2{font-size:42px}
+@media(max-height:700px){#check{padding-top:16px}#check h2{font-size:23px}#check p{margin:2px 0 8px;font-size:15px;line-height:1.3}#check .plate{min-height:56px;font-size:22px}#check .quiet{min-height:40px;margin-top:2px;font-size:15px}
+#lobby:has(.many) .house{padding-top:38px;width:196px}#lobby:has(.many) #qr{width:92px}#lobby:has(.many) #roomCode{font-size:36px;margin-top:4px}#lobby:has(.many) .tools{margin-bottom:-14px}#lobby:has(.many) #invite{min-height:44px;margin:6px 0;font-size:17px}#players.many li{height:44px;font-size:16px}#players.many small{font-size:12px}#lobby .goal{margin:8px 0 2px;font-size:16px}#lobby .rules{font-size:14px;line-height:1.25}#lobby .rules li{padding:1px 0}#lobby footer{padding-top:6px}}

@@ -3,14 +3,17 @@ import type { Player, RoomState } from './net';
 
 const $ = (id: string) => document.getElementById(id)!;
 const LOW = 0.4;
+/** Health bars show one block per ordinary hit, up to this many. */
+const BLOCK = 20;
+const MAX_BLOCKS = 20;
 
 /** Server times turned into this phone's clock, so the display runs smoothly between messages. */
-export interface Clocks { start: number; end: number; meOut: number; meSafe: number; foeOut: number; foeSafe: number }
+export interface Clocks { start: number; end: number; out: Record<string, number>; safe: Record<string, number> }
 
-export function clocks(s: RoomState, me?: Player, foe?: Player): Clocks {
+export function clocks(s: RoomState): Clocks {
   const now = performance.now();
-  const at = (ms?: number | null) => now + (ms ?? 0);
-  return { start: at(s.startsIn), end: at(s.endsIn), meOut: at(me?.outIn), meSafe: at(me?.safeIn), foeOut: at(foe?.outIn), foeSafe: at(foe?.safeIn) };
+  const each = (ms: (p: Player) => number) => Object.fromEntries(s.players.map((p) => [p.id, now + (ms(p) ?? 0)]));
+  return { start: now + (s.startsIn ?? 0), end: now + (s.endsIn ?? 0), out: each((p) => p.outIn), safe: each((p) => p.safeIn) };
 }
 
 /** Writes only what changed: this runs on every frame. */
@@ -23,64 +26,71 @@ function put(id: string, value: string, write: (e: HTMLElement) => void) {
 const text = (id: string, value: string) => put(id, value, (e) => (e.textContent = value));
 const cls = (id: string, name: string, on: boolean) => put(`${id}.${name}`, String(on), () => $(id).classList.toggle(name, on));
 
-/** One block per hit that is left. */
-function bar(id: string, health: number, full: number, damage: number) {
-  const n = Math.ceil(full / damage);
-  const left = Math.ceil(health / damage);
+function bar(id: string, p?: Player, health = p?.health ?? 0) {
+  const n = p ? Math.min(MAX_BLOCKS, Math.ceil(p.full / BLOCK)) : 0;
+  const left = p ? Math.ceil((health / p.full) * n) : 0;
   put(id, `${left}/${n}`, (e) => {
     if (e.children.length !== n) e.replaceChildren(...Array.from({ length: n }, () => document.createElement('i')));
     [...e.children].forEach((c, i) => c.classList.toggle('off', i >= left));
   });
 }
 
+const vitals = (p?: Player, health = p?.health ?? 0) => {
+  text('myHealth', String(health));
+  bar('myBar', p, health);
+  cls('game', 'low', !!p && health > 0 && health <= p.full * LOW);
+};
+
 export function renderHud(s: RoomState, me?: Player, foe?: Player) {
-  const { health, damage } = s.rules;
+  const hunt = s.mode === 'hunt';
+  cls('game', 'hunt', hunt);
+  cls('game', 'titan', hunt && !!me && (me.role === 'titan' || me.role === 'minion') && s.phase === 'live');
+  vitals(me);
+  if (hunt) {
+    const count = (role: string) => String(s.players.filter((p) => p.role === role).length);
+    const titan = s.players.find((p) => p.role === 'titan');
+    text('mine', count('hunter'));
+    text('theirs', String(Number(count('minion')) + Number(!!titan)));
+    text('myName', t('hunters'));
+    text('foeName', t('titanSide'));
+    text('titanName', titan ? t('titanIs', titan.name) : '');
+    text('titanHealth', String(titan?.health ?? 0));
+    bar('titanBar', titan);
+    return bar('foeBar');
+  }
   text('mine', String(me?.elims ?? 0));
   text('theirs', String(foe?.elims ?? 0));
   text('myName', me?.name ?? '');
   text('foeName', foe?.name ?? '');
-  bar('foeBar', foe?.health ?? 0, health, damage);
-  bar('myBar', me?.health ?? 0, health, damage);
-  text('myHealth', String(me?.health ?? 0));
-  cls('game', 'low', !!me && me.health > 0 && me.health <= health * LOW);
+  bar('foeBar', foe);
 }
 
 /** Returns the whole seconds left in the round. */
-export function tickHud(c: Clocks, s: RoomState, live: boolean): number {
+export function tickHud(c: Clocks, s: RoomState, live: boolean, me?: Player, foe?: Player): number {
   const now = performance.now();
   const left = Math.max(0, Math.ceil((c.end - Math.max(now, c.start)) / 1000));
   text('clock', `${Math.floor(left / 60)}:${String(left % 60).padStart(2, '0')}`);
   cls('clock', 'last', live && left <= 10);
-  const out = live && now < c.meOut;
-  const safe = live && !out && now < c.meSafe;
+  const [outAt, safeAt] = me ? [c.out[me.id], c.safe[me.id]] : [0, 0];
+  const out = live && now < outAt;
+  const safe = live && !out && now < safeAt;
   cls('game', 'out', out);
   cls('game', 'safe', safe);
-  text('outLeft', out ? String(Math.ceil((c.meOut - now) / 1000)) : '');
-  text('safeNote', safe ? t('safe', Math.ceil((c.meSafe - now) / 1000)) : '');
-  if (out) {
-    text('myHealth', '0');
-    bar('myBar', 0, s.rules.health, s.rules.damage);
-  } else if (live && $('myHealth').textContent === '0') {
-    text('myHealth', String(s.rules.health));
-    bar('myBar', s.rules.health, s.rules.health, s.rules.damage);
-  }
-  if (live && now >= c.foeOut && shown.get('foeBar')?.startsWith('0/')) bar('foeBar', s.rules.health, s.rules.health, s.rules.damage);
+  text('outTitle', t(me?.role === 'minion' ? 'turned' : 'outTitle'));
+  text('outLeft', out ? String(Math.ceil((outAt - now) / 1000)) : '');
+  text('safeNote', safe ? t('safe', Math.ceil((safeAt - now) / 1000)) : '');
+  // The server reports 0 while a player is out; they return with full health.
+  if (out) vitals(me, 0);
+  else if (live && me?.health === 0 && me.role !== 'titan') vitals(me, me.full);
+  if (live && s.mode === 'duel' && foe?.health === 0 && now >= c.out[foe.id]) bar('foeBar', foe, foe.full);
   return left;
 }
 
-export function renderResults(s: RoomState, me: Player, foe: Player, foeHere: boolean, iAmReady: boolean, foeReady: boolean) {
-  const kind = s.winner === null ? 'draw' : s.winner === me.id ? 'win' : 'lose';
-  $('results').className = kind;
-  $('verdict').textContent = t(kind);
-  $('final').replaceChildren(...[me, foe].map((p) => {
-    const b = document.createElement('b');
-    b.textContent = String(p.elims);
-    return b;
-  }));
-  const acc = (p: Player) => (p.shots ? `${Math.round((p.hits / p.shots) * 100)}%` : '0%');
-  const rows = [['', me.name, foe.name], [t('elims'), me.elims, foe.elims], [t('hits'), me.hits, foe.hits], [t('accuracy'), acc(me), acc(foe)]];
+const accuracy = (p: Player) => (p.shots ? `${Math.round((p.hits / p.shots) * 100)}%` : '0%');
+function table(rows: (string | number)[][], mark: (row: number) => string = () => '') {
   $('stats').replaceChildren(...rows.map((cells, r) => {
     const tr = document.createElement('tr');
+    tr.className = mark(r);
     cells.forEach((c, i) => {
       const cell = document.createElement(r && i ? 'td' : 'th');
       cell.textContent = String(c);
@@ -88,6 +98,37 @@ export function renderResults(s: RoomState, me: Player, foe: Player, foeHere: bo
     });
     return tr;
   }));
-  $('rematchNote').textContent = !foeHere ? t('foeGone', foe.name) : iAmReady ? t('waitFor', foe.name) : foeReady ? t('foeWants', foe.name) : '';
-  $('rematch').textContent = !foeHere ? t('back') : iAmReady ? t('cancel') : t('rematch');
+}
+
+/** Hunts are won by a side; converted hunters share the Titan's win. */
+export const outcome = (s: RoomState, me: Player): 'win' | 'lose' | 'draw' =>
+  s.mode === 'hunt' ? ((s.side === 'hunters') === (me.role === 'hunter') ? 'win' : 'lose') : s.winner === null ? 'draw' : s.winner === me.id ? 'win' : 'lose';
+
+/** `s` is the finished round, `now` the room as it is at the moment. */
+export function renderResults(s: RoomState, me: Player, now: RoomState) {
+  const hunt = s.mode === 'hunt';
+  $('results').className = `${outcome(s, me)} ${s.mode}`;
+  $('verdict').textContent = t(outcome(s, me));
+  const foe = s.players.find((p) => p.id !== me.id);
+  if (hunt) {
+    $('final').textContent = t(s.side === 'hunters' ? 'titanDown' : s.players.some((p) => p.role === 'hunter') ? 'titanHeld' : 'allFell');
+    const order = [...s.players].sort((a, b) => Number(b.role === 'titan') - Number(a.role === 'titan') || b.hits - a.hits);
+    table([['', t('hits'), t('elims'), t('accuracy')], ...order.map((p) => [p.name, p.hits, p.elims, accuracy(p)])],
+      (r) => (r ? `${order[r - 1].role} ${order[r - 1].id === me.id ? 'self' : ''}` : ''));
+  } else if (foe) {
+    $('final').replaceChildren(...[me, foe].map((p) => {
+      const b = document.createElement('b');
+      b.textContent = String(p.elims);
+      return b;
+    }));
+    table([['', me.name, foe.name], [t('elims'), me.elims, foe.elims], [t('hits'), me.hits, foe.hits], [t('accuracy'), accuracy(me), accuracy(foe)]]);
+  }
+  // Someone leaving or joining reopens the room.
+  const same = now.phase === 'over';
+  const mine = !!now.players.find((p) => p.id === me.id)?.ready;
+  const ready = now.players.filter((p) => p.ready).length;
+  $('rematchNote').textContent = !same ? (hunt ? t('changed') : t('foeGone', foe?.name ?? ''))
+    : hunt ? (ready ? t('readyCount', ready, now.players.length) : '')
+    : mine ? t('waitFor', foe?.name ?? '') : ready ? t('foeWants', foe?.name ?? '') : '';
+  $('rematch').textContent = !same ? t('back') : mine ? t('cancel') : t('rematch');
 }

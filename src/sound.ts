@@ -169,6 +169,15 @@ const fire: Record<WeaponId, (d: number) => void> = {
     osc('triangle', 720 * d, 110, 0.3, { gain: 0.2, at: 0.015 }, { ratio: 0.07, depth: 0.5 });
     clank(0.16, 0.7, 0.13);
   },
+  // The Titan's cannon: a blast you feel, then the shell casing.
+  siege(d) {
+    noise('lowpass', 3600, 70, 0.75, { gain: 0.95, attack: 0.0008, echo: 0.7 }, 1.8);
+    osc('sine', 118 * d, 21, 0.95, { gain: 1 });
+    osc('sawtooth', 210 * d, 30, 0.5, { gain: 0.42, echo: 0.4 }, { ratio: 1.41, depth: 2.6 });
+    noise('highpass', 1500, 700, 0.06, { gain: 0.8 });
+    metal(240, 0.7, { gain: 0.13, at: 0.32, echo: 0.5 });
+    clank(0.55, 0.5, 0.2);
+  },
   // Supersonic crack, then ringing rails and stray current.
   rail(d) {
     noise('highpass', 1700, 5200, 0.05, { gain: 0.95, attack: 0.0008, echo: 0.7 });
@@ -209,11 +218,12 @@ export const sfx = {
   ready(id: WeaponId) {
     if (id === 'pulse') return clank(0, 1.9, 0.045);
     if (id === 'plasma') return osc('triangle', 170, 340, 0.13, { gain: 0.09, attack: 0.05 }, { ratio: 0.5, depth: 0.6 });
+    if (id === 'siege') return clank(0, 0.55, 0.22);
     noise('highpass', 3000, 3600, 0.13, { gain: 0.12 }, 0.8, crackleBuf);
     osc('sine', 1650, 2100, 0.1, { gain: 0.028, attack: 0.04 });
   },
   equip(id: WeaponId) {
-    const p = { pulse: 1.35, plasma: 0.65, rail: 1 }[id];
+    const p = { pulse: 1.35, plasma: 0.65, rail: 1, siege: 0.42 }[id];
     noise('bandpass', 500, 1500, 0.14, { gain: 0.12, attack: 0.07 });
     clank(0.17, p, 0.2);
     clank(0.29, p * 1.25, 0.24);
@@ -226,7 +236,7 @@ export const sfx = {
   /** Energy shield struck; each hit in a streak rings higher. */
   impact(streak: number, id: WeaponId) {
     const k = 2 ** (Math.min(streak - 1, 7) / 12);
-    const heavy = id === 'plasma' ? 1.25 : 1;
+    const heavy = id === 'siege' ? 1.5 : id === 'plasma' ? 1.25 : 1;
     // Hit confirmation: short, dry and always audible over the shot.
     osc('square', 1900 * k, 1880 * k, 0.03, { gain: 0.16 });
     osc('sine', 2850 * k, 2840 * k, 0.07, { gain: 0.2, at: 0.022 });

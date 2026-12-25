@@ -1,5 +1,5 @@
 // Shirt colours across home lighting: node tests/shirt.mjs
-import { judge, learn, tone } from '../src/shirt.ts';
+import { identify, judge, learn } from '../src/shirt.ts';
 const shirts = { red: [178, 32, 38], orange: [226, 112, 28], yellow: [232, 200, 40], green: [36, 128, 62], blue: [32, 78, 170], purple: [104, 52, 140], pink: [232, 130, 168], white: [225, 225, 222], black: [28, 28, 32] };
 const lights = { day: [1, 1, 1], dim: [0.55, 0.55, 0.55], bright: [1.25, 1.25, 1.25], warm: [1.08, 0.98, 0.8], cool: [0.92, 1, 1.1] };
 const lin = (c) => (c / 255) ** 2.2;
@@ -34,6 +34,21 @@ for (const [a, ca] of Object.entries(shirts)) {
       if (a === b && v !== 'rival') { unclear++; console.log(`missed: ${a} in ${l} light is ${v}`); }
     }
 }
+// Titan Hunt: six scanned shirts, seen by phones that render colour a little differently.
+const phones = { same: [1, 1, 1], warmer: [1.06, 1, 0.92], cooler: [0.95, 1, 1.07] };
+const team = ['red', 'yellow', 'green', 'blue', 'white', 'pink'];
+const badges = team.map((id) => ({ id, shirt: learn(figure(shirts[id], lights.day), box, 30, 52) }));
+let missed = 0;
+let seen = 0;
+for (const [who, c] of Object.entries(shirts))
+  for (const [l, light] of Object.entries(lights))
+    for (const [ph, cast] of Object.entries(phones)) {
+      const { id } = identify(figure(c, light.map((x, i) => x * cast[i])), box, badges);
+      seen++;
+      if (id && id !== who) { bad++; console.log(`FAIL ${who} in ${l} light on a ${ph} phone named ${id}`); }
+      if (!id && team.includes(who)) { missed++; console.log(`not named: ${who} in ${l} light on a ${ph} phone`); }
+    }
+console.log(`${seen} looks in a team of six, not named: ${missed}`);
 // A striped shirt has no single colour, so it must be refused.
 const striped = figure([178, 32, 38], lights.day);
 for (let i = 0; i < striped.data.length; i += 4) if (Math.floor(i / 4 / 60) % 6 < 3) striped.data.set([230, 230, 230], i);

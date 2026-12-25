@@ -90,8 +90,8 @@
   </div>
   <button id="invite" class="second" data-t="invite"></button>
   <ol id="players"></ol>
-  <p class="goal" data-t="goal"></p>
-  <ul class="rules"><li data-t="rule1"></li><li data-t="rule2"></li></ul>
+  <p id="goal" class="goal"></p>
+  <ul class="rules"><li id="goalNote"></li><li data-t="rule1"></li><li data-t="rule2"></li></ul>
   <footer><p id="load" class="note" role="status"></p>
     <div class="go"><button id="lobbyWeapon" class="second" data-label="weapon"><svg viewBox="0 0 52 34" aria-hidden="true"><path/></svg></button><button id="start" class="plate" data-t="start"></button></div>
   </footer>
@@ -127,9 +127,11 @@
       <p id="clock" dir="ltr">3:00</p>
       <p class="theirs"><b id="theirs">0</b><span id="foeName"></span><span id="foeBar" class="bar"></span></p>
     </div>
+    <div id="titan"><p><span id="titanName"></span><b id="titanHealth"></b></p><span id="titanBar" class="bar"></span></div>
   </header>
+  <section id="role" hidden><h2 id="roleTitle"></h2><p id="roleText"></p></section>
   <div id="vitals"><p id="safeNote"></p><b id="myHealth">100</b><span id="myBar" class="bar"></span></div>
-  <section id="outBox" aria-live="assertive"><h2 data-t="outTitle"></h2><p data-t="outText"></p><b id="outLeft"></b></section>
+  <section id="outBox" aria-live="assertive"><h2 id="outTitle"></h2><p data-t="outText"></p><b id="outLeft"></b></section>
   <dl id="debug" dir="ltr" hidden></dl>
   <p id="link" role="status" hidden data-t="reconnecting"></p>
   <button id="swap" data-label="swap"></button>
@@ -137,9 +139,10 @@
   <section id="check">
     <h2><i id="chip" hidden></i><span id="checkTitle"></span></h2>
     <p id="checkText"></p>
-    <button id="lockOn" class="plate" data-t="lockBtn"></button>
+    <ul id="roster"></ul>
+    <button id="lockOn" class="plate"></button>
     <button id="ready" class="plate" data-t="imReady"></button>
-    <button id="relock" class="quiet" data-t="relock"></button>
+    <button id="relock" class="quiet"></button>
   </section>
   <section id="results" hidden>
     <div class="house"><p id="verdict"></p><p id="final"></p></div>

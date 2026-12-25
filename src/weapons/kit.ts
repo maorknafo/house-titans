@@ -285,7 +285,7 @@ export class Readout {
     if (key === this.last) return;
     this.last = key;
     const { g } = this;
-    const main = hot ? '#ff6a2a' : '#5fe3ff';
+    const main = hot || this.label === 'TITAN' ? '#ff6a2a' : '#5fe3ff';
     g.fillStyle = hot ? '#1d0803' : '#021118';
     g.fillRect(0, 0, 192, 112);
     g.fillStyle = main;

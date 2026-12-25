@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { clamp, Spring } from '../spring';
 import { Kit, type Outline, Part, Readout } from './kit';
 
-export type WeaponId = 'pulse' | 'plasma' | 'rail';
+export type WeaponId = 'pulse' | 'plasma' | 'rail' | 'siege';
 
 export interface Pose { now: number; dt: number; charge: number; heat: number; hot: boolean; since: number }
 
@@ -325,4 +325,70 @@ class RailRifle extends Model {
   }
 }
 
-export const makeModel = (id: WeaponId, kit: Kit): Model => (id === 'pulse' ? new PulseBlaster(kit) : id === 'plasma' ? new PlasmaCannon(kit) : new RailRifle(kit));
+/** The Titan's arm cannon: enamel armour, a heavy recoiling barrel and shells feeding from a side drum. */
+class SiegeCannon extends Model {
+  readonly recoil = { back: 2.5, up: 1.7, roll: 1.8 };
+  protected readout: Readout;
+  private readonly barrel: Part;
+  private readonly drum: Part;
+  private readonly slide = new Spring(95, 11);
+  private readonly turn = new Spring(120, 13);
+  private feed = 0;
+
+  constructor(kit: Kit) {
+    super(kit);
+    this.energy.emissive.set(0xff5312);
+    this.energy.color.set(0x2a0c02);
+    const b = this.part();
+    // Armoured body with stepped plates, like the Titan's own forearm.
+    b.plate([[-0.5, 0.06], [-0.4, 0.2], [0.02, 0.22], [0.2, 0.14], [0.22, -0.12], [0.08, -0.22], [-0.4, -0.2], [-0.5, -0.1]], 0.32, 'gun', 0, 0.025);
+    b.pair([[-0.42, 0.12], [-0.34, 0.18], [0.0, 0.19], [0.16, 0.11], [0.17, -0.02], [0.02, -0.04], [-0.1, 0.02], [-0.4, 0.02]], 0.04, 'enamel', 0.175, 0.012);
+    b.pair([[-0.4, -0.02], [-0.12, -0.02], [0.0, -0.08], [0.12, -0.07], [0.06, -0.17], [-0.36, -0.16]], 0.03, 'signal', 0.17, 0.01);
+    b.plate([[-0.3, 0.2], [-0.24, 0.27], [0.0, 0.27], [0.08, 0.2]], 0.2, 'enamel', 0, 0.018);
+    b.vents(4, 0.198, 0.09, 0.26, 0.05, 0.07, 0.02, 0.4);
+    b.screws([[-0.37, 0.09], [-0.03, 0.16], [0.13, 0.03], [-0.32, -0.12], [0.03, -0.13]], 0.198, 0.016);
+    b.box(0.012, 0.022, 0.24, this.energy, 0.198, 0.0, 0.16).box(0.012, 0.022, 0.24, this.energy, -0.198, 0.0, 0.16);
+    // Cradle the barrel slides in, with twin recoil pistons.
+    b.pipe(0.2, 0.135, 0.12, 'signal', 0, -0.2, 0, 10).pipe(0.215, 0.15, 0.04, 'steel', 0, -0.3, 0, 10);
+    for (const s of [-1, 1]) {
+      b.tube(0.032, 0.34, 'gun', 0.15, -0.34, s * 0.1).tube(0.018, 0.3, 'steel', 0.15, -0.6, s * 0.1);
+      b.hose([[s * 0.17, -0.1, 0.12], [s * 0.25, -0.14, -0.04], [s * 0.2, -0.12, -0.22], [s * 0.15, -0.06, -0.3]], 0.02, 'black');
+    }
+    b.plate([[-0.36, -0.2], [-0.2, -0.2], [-0.25, -0.46], [-0.4, -0.44]], 0.13, 'black', 0, 0.02, 'black');
+    b.build();
+
+    this.barrel = this.part();
+    this.barrel.pipe(0.13, 0.085, 0.62, 'gun', 0, -0.2, 0, 24);
+    for (let i = 0; i < 4; i++) this.barrel.pipe(0.15, 0.12, 0.03, 'steel', 0, -0.42 - i * 0.08, 0, 24);
+    // Slotted muzzle brake.
+    this.barrel.pipe(0.185, 0.095, 0.05, 'enamel', 0, -0.76, 0, 8).pipe(0.165, 0.095, 0.07, this.heatMat, 0, -0.81, 0, 8).pipe(0.19, 0.1, 0.07, 'enamel', 0, -0.88, 0, 8);
+    this.barrel.ring(0.1, 0.013, this.energy, 0, -0.95).tube(0.084, 0.02, this.energy, 0, -0.62);
+    this.barrel.build();
+
+    this.drum = this.part();
+    this.drum.pipe(0.14, 0.118, 0.05, 'enamel', 0, 0.1, 0, 12).pipe(0.14, 0.118, 0.05, 'gun', 0, -0.12, 0, 12).tube(0.04, 0.3, 'steel', 0, 0.01);
+    for (let i = 0; i < 6; i++) {
+      const a = (i / 6) * Math.PI * 2;
+      this.drum.tube(0.034, 0.25, 'copper', Math.sin(a) * 0.088, 0.01, Math.cos(a) * 0.088).tube(0.017, 0.262, this.energy, Math.sin(a) * 0.088, 0.01, Math.cos(a) * 0.088);
+    }
+    this.drum.position.set(-0.27, -0.06, -0.06);
+    this.drum.build();
+    this.readout = this.screen(0.15, 0.088, 'TITAN', 0.13, 0.51, -0.5);
+    this.part().box(0.175, 0.112, 0.02, 'black', 0, 0.126, 0.498, -0.5).build();
+    this.muzzle.position.set(0, 0, -1.02);
+  }
+  onFire() {
+    this.slide.x = 0.2;
+    this.slide.push(1.2);
+    this.feed += Math.PI / 3;
+  }
+  onEquip() {
+    this.turn.push(8);
+  }
+  protected move(p: Pose) {
+    this.barrel.position.z = clamp(this.slide.step(p.dt), -0.02, 0.26);
+    this.drum.rotation.z = this.turn.step(p.dt, this.feed);
+  }
+}
+
+export const makeModel = (id: WeaponId, kit: Kit): Model => (id === 'pulse' ? new PulseBlaster(kit) : id === 'plasma' ? new PlasmaCannon(kit) : id === 'rail' ? new RailRifle(kit) : new SiegeCannon(kit));

@@ -5,7 +5,9 @@ export default defineConfig(({ mode }) => {
   return {
     // Relative base: the same build works at a domain root or under a sub-path.
     base: './',
-    build: { target: ['es2021', 'safari15'], chunkSizeWarningLimit: 900 },
+    build: {
+      rollupOptions: { input: ['index.html', 'stations.html'] },
+      target: ['es2021', 'safari15'], chunkSizeWarningLimit: 900 },
     // Classic worker: MediaPipe loads its runtime with importScripts.
     worker: { format: 'iife' },
     plugins: [{ name: 'csp-api', transformIndexHtml: (html) => html.replace('__API__', `${api} ${api.replace(/^http/, 'ws')}`) }],

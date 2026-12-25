@@ -1,4 +1,5 @@
 import { RealtimeClient } from '@supabase/realtime-js';
+import type { RoomName } from './stations';
 import type { Tone } from './shirt';
 
 const URL_BASE = import.meta.env.VITE_SUPABASE_URL as string;
@@ -11,15 +12,25 @@ export interface Player {
   id: string; slot: number; name: string; ready: boolean; online: boolean;
   hits: number; elims: number; shots: number; health: number;
   role: Role; full: number; damage: number; cooldownMs: number; shirt: Tone | null;
+  /** The next hit is stronger; `damage` already includes it. */
+  charged: boolean;
+  /** Safe from the current lava. */
+  grounded: boolean;
   /** Milliseconds until this player returns, and until protection ends. */
   outIn: number; safeIn: number;
 }
+export type Prize = 'health' | 'charge';
+export interface Beacon { station: number; prize: Prize; by: string | null; opensIn: number; closesIn: number }
+export interface GameEvent { kind: 'blackout' | 'lava'; startsIn: number; endsIn: number }
 export interface RoomState {
   code: string; phase: 'lobby' | 'live' | 'over'; startsIn: number | null; endsIn: number | null; at: number;
   /** Three or more players hunt a Titan; two fight a duel. */
   mode: 'duel' | 'hunt'; maxPlayers: number; outMs: number;
+  /** The room each station hangs in; station numbers start at 1. */
+  stations: RoomName[]; beacons: Beacon[]; event: GameEvent | null;
   winner: string | null; side: 'titan' | 'hunters' | null; players: Player[];
 }
+export interface ScanResult { ok: boolean; prize?: Prize | 'ground'; reason?: string; state?: RoomState }
 export interface HitEvent { by: string; target: string; out: boolean; damage: number; was: Role; state: RoomState }
 export interface ShotResult { ok: boolean; hit?: boolean; out?: boolean; reason?: string; state?: RoomState }
 interface Seat { player: string; secret: string; topic: string }
@@ -150,6 +161,16 @@ export class Room {
   /** Shares the shirt colour of a player this phone has just scanned. */
   async shirt(target: string, shirt: Tone | null) {
     this.accept(await rpc<RoomState>('set_shirt', { ...this.auth(), p_target: target, p_shirt: shirt }));
+  }
+
+  async stations(rooms: RoomName[]) {
+    this.accept(await rpc<RoomState>('set_stations', { ...this.auth(), p_stations: rooms }));
+  }
+
+  async scan(station: number) {
+    const r = await rpc<ScanResult>('scan_station', { ...this.auth(), p_station: station });
+    if (r.state) this.accept(r.state);
+    return r;
   }
 
   /** `target` is the player this phone recognised, or null for a miss. */

@@ -5,7 +5,7 @@ import { onLook, PersonDetector, type Seen } from './detector';
 import { Effects } from './fx';
 import { type Box, under } from './geometry';
 import { banner } from './banner';
-import { type Clocks, clocks, outcome, renderHud, renderResults, tickHud } from './hud';
+import { type Clocks, clocks, outcome, renderHud, renderResults, showTask, tickHud } from './hud';
 import { type HitEvent, NetError, type Player, Room, type RoomState } from './net';
 import type { Hangar } from './home/hangar';
 import { firstLang, type Key, lang, setLang, t } from './i18n';
@@ -13,6 +13,8 @@ import { logo } from './logo';
 import { css, identify, judge, learn, settle, type Tone } from './shirt';
 import { resumeSound, setMuted, sfx, soundState, unlockSound } from './sound';
 import { type Pref, prefs, setPref } from './prefs';
+import { Scanner } from './scanner';
+import { isRoom, type RoomName, ROOMS } from './stations';
 import type { WeaponId } from './weapons/models';
 import { type OwnWeapon, Rig, WEAPONS } from './weapons/rig';
 
@@ -37,6 +39,7 @@ const calm = matchMedia('(prefers-reduced-motion: reduce)');
 
 const detector = new PersonDetector();
 const room = new Room();
+const scanner = new Scanner();
 const fx = new Effects($<HTMLCanvasElement>('overlay'), video);
 let rig: Rig | null = null;
 
@@ -162,13 +165,150 @@ function renderPlayers() {
     return li;
   });
   $('players').replaceChildren(...rows);
+  renderStations();
   $('players').classList.toggle('many', seats > 2);
   $('goal').textContent = t(hunting() ? 'goalHunt' : 'goal');
   $('goalNote').textContent = t(hunting() ? 'shirts' : 'goalMore');
 }
 
+// ---------- Stations ----------
+
+const STATIONS_STORE = 'house-titans-stations';
+
+/** Saved per phone, because a house keeps its stations between evenings. */
+function savedStations(): RoomName[] {
+  try {
+    const list = JSON.parse(localStorage.getItem(STATIONS_STORE) ?? '[]');
+    return Array.isArray(list) ? list.filter(isRoom) : [];
+  } catch {
+    return [];
+  }
+}
+
+async function setStations(list: RoomName[]) {
+  $('stationNote').textContent = '';
+  try {
+    await room.stations(list);
+    localStorage.setItem(STATIONS_STORE, JSON.stringify(list));
+  } catch (e) {
+    $('stationNote').textContent = netText(e);
+    renderStations();
+  }
+}
+
+function renderStations() {
+  const list = state!.stations;
+  $('openStations').textContent = list.length ? t('stationsOn', list.length) : t('stations');
+  $('stationCount').replaceChildren(...[0, 2, 3, 4, 5, 6].map((n) => {
+    const b = document.createElement('button');
+    b.textContent = n ? String(n) : t('noStations');
+    b.setAttribute('aria-pressed', String(n === list.length));
+    b.addEventListener('click', () => void setStations([...list, ...ROOMS.filter((r) => !list.includes(r))].slice(0, n)));
+    return b;
+  }));
+  $('stationRooms').replaceChildren(...list.map((name, i) => {
+    const li = document.createElement('li');
+    const select = document.createElement('select');
+    select.setAttribute('aria-label', t('station', i + 1));
+    select.append(...ROOMS.map((r) => new Option(t(r), r, false, r === name)));
+    select.addEventListener('change', () => {
+      const next = [...list];
+      const other = next.indexOf(select.value as RoomName);
+      // A room has one station: choosing a taken one swaps the two.
+      if (other >= 0) next[other] = name;
+      next[i] = select.value as RoomName;
+      void setStations(next);
+    });
+    li.append(select);
+    return li;
+  }));
+  $<HTMLAnchorElement>('printLink').href = `./stations.html?lang=${lang()}&rooms=${list.join()}`;
+  $('printLink').hidden = !list.length;
+}
+
+let heard = -1;
+let eventOn: 'blackout' | 'lava' | null = null;
+let atStation = 0;
+let scannedAt = 0;
+const openBeacon = (now: number) => clock?.beacons.findIndex((b) => !b.by && now >= b.open && now < b.close) ?? -1;
+
+/** Follows the plan the server made for this round: stations, blackout and lava. */
+function watchPlan(now: number) {
+  if (!clock || !state || ending) return;
+  const e = clock.event && now >= clock.event.start && now < clock.event.end ? clock.event : null;
+  if ((e?.kind ?? null) !== eventOn) {
+    if (e) startEvent(e.kind);
+    else endEvent();
+  }
+  const i = openBeacon(now);
+  if (i >= 0 && i !== heard) {
+    heard = i;
+    if (!isOut()) sfx.station();
+  }
+  if (isOut()) return showTask('');
+  const b = clock.beacons[i];
+  if (e?.kind === 'lava') {
+    if (me()?.grounded) showTask('ground', t('ground'), t('groundText'), e.end);
+    else showTask('lava', t('lava'), t('lavaTask'), e.end);
+  } else if (b) showTask(b.prize, `${t(state.stations[b.station - 1])}, ${t('station', b.station)}`, t(b.prize === 'health' ? 'taskHealth' : 'taskCharge'), b.close);
+  else if (e) showTask('blackout', t('blackout'), t('blackoutTask'), e.end);
+  else showTask('');
+  // Between stations a slow look is enough to know which room this phone is in.
+  if (state.stations.length) scanner.look(video, now, b || e?.kind === 'lava' ? 260 : 900);
+}
+
+function startEvent(kind: 'blackout' | 'lava') {
+  eventOn = kind;
+  $('game').classList.toggle('blackout', kind === 'blackout');
+  fx.dark = kind === 'blackout';
+  fx.lava = kind === 'lava';
+  sfx[kind]();
+  buzz(kind === 'lava' ? [120, 60, 120, 60, 240] : [240]);
+  banner($('game'), t(kind), t(`${kind}Banner`), kind);
+}
+
+function endEvent() {
+  if (eventOn === 'lava' && mode === 'live') {
+    if (!me()?.grounded && !isOut()) {
+      fx.hurt();
+      sfx.hurt();
+      buzz([90, 40, 140]);
+      say(t('burned'), 'hurt', 1200);
+    }
+    // The server settles the damage on the first message after the lava.
+    window.setTimeout(() => void room.sync(), 250);
+  }
+  eventOn = null;
+  fx.dark = fx.lava = false;
+  $('game').classList.remove('blackout');
+}
+
+scanner.onStation = async (n) => {
+  const now = performance.now();
+  if (mode !== 'live' || ending || isOut() || !clock) return;
+  const b = clock.beacons[openBeacon(now)];
+  const lava = eventOn === 'lava' && !me()?.grounded;
+  const wanted = lava || b?.station === n;
+  // Seeing a new station is always reported, so lava knows which room this player came from.
+  if (wanted ? now - scannedAt < 1200 : n === atStation) return;
+  atStation = n;
+  scannedAt = now;
+  try {
+    const r = await room.scan(n);
+    if (r.reason === 'same_room') return note(t('otherRoom'), false, 1100);
+    if (!r.ok) return;
+    sfx.claim();
+    buzz([40, 40, 120]);
+    say(t(r.prize === 'health' ? 'gotHealth' : r.prize === 'charge' ? 'gotCharge' : 'ground'), 'gain', 1300);
+  } catch {
+    if (wanted) note(t('noLink'));
+    atStation = 0;
+  }
+};
+
 room.onState = (s) => {
   const before = state?.players ?? [];
+  const taken = state?.beacons ?? [];
   const was = state;
   state = s;
   // A last blow stops the clock where it stood.
@@ -187,6 +327,9 @@ room.onState = (s) => {
   } else if (mode === 'over') showResults();
   else if (mode !== 'check') startCheck();
   const gone = before.find((p) => p.id !== room.me && !s.players.some((q) => q.id === p.id));
+  const lost = mode === 'live' && s.phase === 'live' ? s.beacons.find((b, i) => b.by && b.by !== room.me && taken[i] && !taken[i].by) : undefined;
+  if (lost) note(t('firstThere', player(lost.by)?.name ?? ''), false, 1800);
+  $('reticle').classList.toggle('charged', s.phase === 'live' && !!me()?.charged);
   if (gone && mode !== 'over') say(t('leftRoom', gone.name), '', 2200);
   renderCheck();
 };
@@ -260,6 +403,7 @@ function stopCamera() {
   $('role').hidden = true;
   $('results').hidden = true;
   $('game').classList.remove('out', 'safe', 'low');
+  calmDown();
   clearTimeout(detectTimer);
   clearTimeout(countTimer);
   boxes = [];
@@ -400,13 +544,14 @@ function applyBoxes(seen: Seen) {
   dressTitan(seen);
   // While scanning a shirt, any person lights the crosshair.
   const choosing = mode === 'check' && (hunting() ? !!toScan() : !locked());
-  const lit = !!at && (at.who === 'enemy' || choosing || (mode === 'check' && !!at.id));
+  // In a blackout the phone keeps what it sees to itself.
+  const lit = !!at && !fx.dark && (at.who === 'enemy' || choosing || (mode === 'check' && !!at.id));
   fx.track(lit ? at.box : null);
   $('reticle').classList.toggle('on', lit);
-  $('reticle').classList.toggle('no', !!at && !lit);
+  $('reticle').classList.toggle('no', !!at && !lit && !fx.dark);
   if (mode === 'check') $<HTMLButtonElement>('lockOn').disabled = !at || !foe() || !!learning;
   // Names the player under the crosshair, so a wrong scan is noticed before the fight.
-  const named = hunting() && !choosing ? player(at?.id ?? null) : undefined;
+  const named = hunting() && !choosing && !fx.dark ? player(at?.id ?? null) : undefined;
   if (now > messageUntil) {
     lock.className = '';
     lock.textContent = !named ? '' : mode === 'check' ? named.name : at!.who === 'friend' ? t('friend', named.name) : '';
@@ -446,6 +591,7 @@ function watchClock(now: number) {
   if (!clock || !state) return;
   const left = tickHud(clock, state, mode === 'live', me(), foe());
   if (mode !== 'live') return;
+  watchPlan(now);
   if (wasOut && !isOut()) {
     sfx.back();
     buzz([60]);
@@ -479,10 +625,19 @@ function lastBlow(s: RoomState) {
   banner($('game'), t(fell ? 'titanDown' : 'allFell'), '');
 }
 
+/** Removes every trace of stations and events. */
+function calmDown() {
+  eventOn = null;
+  fx.dark = fx.lava = false;
+  $('game').classList.remove('blackout');
+  showTask('');
+}
+
 /** The server declared the round over. */
 function finish() {
   clearTimeout(ending);
   ending = 0;
+  calmDown();
   const m = me();
   if (m) result = { s: state!, me: m };
   if (mode !== 'over') {
@@ -509,6 +664,7 @@ function showResults() {
 function startCheck() {
   const paused = mode === 'over';
   mode = 'check';
+  calmDown();
   clearTimeout(ending);
   ending = 0;
   $('role').hidden = true;
@@ -600,7 +756,9 @@ function startCountdown(ms: number) {
   $('results').hidden = true;
   result = null;
   if (ms > 0) announceRole();
-  streak = lastSecond = 0;
+  calmDown();
+  streak = lastSecond = atStation = 0;
+  heard = -1;
   wasOut = false;
   if (paused) startLoops();
   renderCheck();
@@ -633,10 +791,10 @@ function say(text: string, cls: string, ms: number) {
   );
 }
 
-function note(text: string, hit = false) {
+function note(text: string, hit = false, ms = MESSAGE_MS) {
   lock.className = hit ? 'hit' : '';
   lock.textContent = text;
-  messageUntil = performance.now() + MESSAGE_MS;
+  messageUntil = performance.now() + ms;
   if (hit && !prefs.lessShake) lock.animate([{ transform: 'scale(1.6)' }, { transform: 'scale(1)' }], { duration: 160, easing: 'ease-out' });
 }
 
@@ -645,6 +803,8 @@ async function shoot() {
   if (mode !== 'live' || ending || isOut() || now - lastShot < cooldown()) return;
   lastShot = now;
   const id = session;
+  // Read now: a station scanned while the shot is on its way must not change it.
+  const { damage } = me()!;
   // The frame is captured at the tap, so the shot is judged on what was under the crosshair then.
   const seen = detector.detect(video, innerWidth, innerHeight);
   rig?.fire(now);
@@ -673,7 +833,7 @@ async function shoot() {
   } else if (target) {
     streak = now - streakAt < STREAK_MS ? streak + 1 : 1;
     streakAt = now;
-    fx.impact(target, me()!.damage, kind);
+    fx.impact(target, damage, kind);
     if (them?.role === 'titan') fx.armor?.hit();
     sfx.impact(streak, kind);
     buzz([25, 30, 55]);
@@ -850,7 +1010,7 @@ function spinArmory() {
   armoryLoop = requestAnimationFrame(spin);
 }
 
-function openSheet(id: 'joinSheet' | 'weaponSheet' | 'settingsSheet' | 'installSheet') {
+function openSheet(id: 'joinSheet' | 'stationSheet' | 'weaponSheet' | 'settingsSheet' | 'installSheet') {
   sfx.slide();
   setNote('');
   $<HTMLDialogElement>(id).showModal();
@@ -876,6 +1036,10 @@ const joinName = $<HTMLInputElement>('joinName');
 joinName.addEventListener('input', () => (nameInput.value = joinName.value));
 $('openJoin').addEventListener('click', () => openSheet('joinSheet'));
 for (const id of ['weapon', 'lobbyWeapon']) $(id).addEventListener('click', () => openSheet('weaponSheet'));
+$('openStations').addEventListener('click', () => {
+  $('stationNote').textContent = '';
+  openSheet('stationSheet');
+});
 $('take').addEventListener('click', () => $<HTMLDialogElement>('weaponSheet').close());
 $('skip').addEventListener('click', () => {
   hangar?.skip();
@@ -1002,7 +1166,12 @@ function leave() {
 }
 
 const playerName = () => nameInput.value.trim() || (lang() === 'en' ? t('guest') : '');
-$('play').addEventListener('click', () => void enter(() => room.create(playerName())));
+$('play').addEventListener('click', () => void enter(async () => {
+  await room.create(playerName());
+  const known = savedStations();
+  // Optional: the room works without them.
+  if (known.length >= 2) await room.stations(known).catch(() => {});
+}));
 $('joinForm').addEventListener('submit', (e) => {
   e.preventDefault();
   const code = codeInput.value.trim().toUpperCase();

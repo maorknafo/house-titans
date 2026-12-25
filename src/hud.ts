@@ -1,5 +1,5 @@
 import { t } from './i18n';
-import type { Player, RoomState } from './net';
+import type { Beacon, GameEvent, Player, RoomState } from './net';
 
 const $ = (id: string) => document.getElementById(id)!;
 const LOW = 0.4;
@@ -8,12 +8,17 @@ const BLOCK = 20;
 const MAX_BLOCKS = 20;
 
 /** Server times turned into this phone's clock, so the display runs smoothly between messages. */
-export interface Clocks { start: number; end: number; out: Record<string, number>; safe: Record<string, number> }
+export interface Clocks { start: number; end: number; out: Record<string, number>; safe: Record<string, number>;
+  beacons: (Beacon & { open: number; close: number })[];
+  event: { kind: GameEvent['kind']; start: number; end: number } | null;
+}
 
 export function clocks(s: RoomState): Clocks {
   const now = performance.now();
   const each = (ms: (p: Player) => number) => Object.fromEntries(s.players.map((p) => [p.id, now + (ms(p) ?? 0)]));
-  return { start: now + (s.startsIn ?? 0), end: now + (s.endsIn ?? 0), out: each((p) => p.outIn), safe: each((p) => p.safeIn) };
+  return { start: now + (s.startsIn ?? 0), end: now + (s.endsIn ?? 0), out: each((p) => p.outIn), safe: each((p) => p.safeIn),
+    beacons: s.beacons.map((b) => ({ ...b, open: now + b.opensIn, close: now + b.closesIn })),
+    event: s.event && { kind: s.event.kind, start: now + s.event.startsIn, end: now + s.event.endsIn } };
 }
 
 /** Writes only what changed: this runs on every frame. */
@@ -84,6 +89,18 @@ export function tickHud(c: Clocks, s: RoomState, live: boolean, me?: Player, foe
   else if (live && me?.health === 0 && me.role !== 'titan') vitals(me, me.full);
   if (live && s.mode === 'duel' && foe?.health === 0 && now >= c.out[foe.id]) bar('foeBar', foe, foe.full);
   return left;
+}
+
+/** The strip that says where to go now: lava first, then the open station. */
+export function showTask(kind: '' | 'health' | 'charge' | 'lava' | 'ground' | 'blackout', title = '', detail = '', until = 0) {
+  put('task', kind, (e) => {
+    e.className = kind;
+    e.hidden = !kind;
+  });
+  if (!kind) return;
+  text('taskTitle', title);
+  text('taskText', detail);
+  text('taskLeft', String(Math.max(0, Math.ceil((until - performance.now()) / 1000))));
 }
 
 const accuracy = (p: Player) => (p.shots ? `${Math.round((p.hits / p.shots) * 100)}%` : '0%');

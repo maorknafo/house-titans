@@ -26,6 +26,10 @@ const he = {
   hunters: 'ציידים', titanSide: 'צד הטיטאן', titanIs: 'טיטאן: {0}', friend: '{0} בצד שלך', stranger: 'לא מזוהה', leftRoom: '{0} כבר לא בחדר',
   beTitan: 'הטיטאן אצלך', beTitanText: 'מתרחקים מהציידים. מחסלים את כולם או שורדים 3 דקות.', beHunter: 'הטיטאן: {0}', beHunterText: 'מורידים לו את כל החיים לפני שהזמן נגמר. מי שנופל עובר לצד שלו.',
   turned: 'עברת לצד הטיטאן', fell: 'צייד נפל', fellText: '{0} עכשיו בצד הטיטאן', minionOut: '{0} בחוץ ל‑5 שניות', titanDown: 'הטיטאן הושמד', titanHeld: 'הטיטאן שרד', allFell: 'כל הציידים נפלו', changed: 'הרכב החדר השתנה', targetSafe: '{0} עם הגנה', targetOut: '{0} בחוץ', siege: 'תותח טיטאן',
+  living: 'סלון', kitchen: 'מטבח', bedroom: 'חדר שינה', kids: 'חדר ילדים', hall: 'מסדרון', study: 'חדר עבודה',
+  stations: 'תחנות', stationsOn: 'תחנות: {0}', stationsText: 'תולים קוד בכל חדר. במשחק נפתחת תחנה אחת בכל פעם, והראשון שמכוון אליה את הטלפון מקבל חיים או טעינה.', noStations: 'בלי', printLink: 'הדפסת התחנות', printTip: 'אפשר גם לפתוח את הדף במחשב, או להציג תחנה על טלפון נוסף.', station: 'תחנה {0}',
+  printTitle: 'התחנות שלכם', printHow: 'מדפיסים דף לכל חדר ותולים בגובה החזה, במקום מואר ופנוי. לא ליד מדרגות ולא מעל רהיטים.', printScreen: 'אין מדפסת? לחיצה על תחנה מציגה אותה במסך מלא על טלפון או טאבלט נוסף.', printNow: 'הדפסה', printHang: 'מכוונים את הטלפון לקוד ממרחק של עד מטר וחצי. הולכים, לא רצים.',
+  taskHealth: 'חיים מחכים שם', taskCharge: 'טעינה ליריה הבאה', gotHealth: 'קיבלת חיים', gotCharge: 'הנשק טעון!', firstThere: 'התחנה נתפסה: {0}', lava: 'רצפת לבה', lavaBanner: 'סורקים תחנה בחדר אחר תוך 20 שניות. הולכים, לא מטפסים.', lavaTask: 'סריקה בחדר אחר. לא מטפסים!', otherRoom: 'צריך תחנה בחדר אחר', ground: 'הגעת בזמן', groundText: 'הלבה לא תפגע בך', burned: 'הלבה פגעה בך', blackout: 'האפלה', blackoutBanner: 'הזיהוי כבוי. יורים לפי העיניים.', blackoutTask: 'בלי שמות ובלי סימון',
 };
 export type Key = keyof typeof he;
 const en: Record<Key, string> = {
@@ -55,6 +59,10 @@ const en: Record<Key, string> = {
   hunters: 'Hunters', titanSide: "Titan's side", titanIs: 'Titan: {0}', friend: '{0} is on your side', stranger: 'Not recognised', leftRoom: '{0} has left',
   beTitan: 'You are the Titan', beTitanText: 'Get away from the hunters. Take them all down or survive 3 minutes.', beHunter: 'The Titan: {0}', beHunterText: 'Drain all its health before time runs out. Hunters who fall join its side.',
   turned: 'You joined the Titan', fell: 'Hunter down', fellText: "{0} is now on the Titan's side", minionOut: '{0} is out for 5 seconds', titanDown: 'Titan destroyed', titanHeld: 'The Titan survived', allFell: 'Every hunter fell', changed: 'The room has changed', targetSafe: '{0} is protected', targetOut: '{0} is out', siege: 'Titan cannon',
+  living: 'Living room', kitchen: 'Kitchen', bedroom: 'Bedroom', kids: "Kids' room", hall: 'Hallway', study: 'Study',
+  stations: 'Stations', stationsOn: 'Stations: {0}', stationsText: 'Hang a code in each room. One station opens at a time, and the first to point a phone at it gets health or a charge.', noStations: 'None', printLink: 'Print the stations', printTip: 'You can also open the page on a computer, or show a station on a spare phone.', station: 'Station {0}',
+  printTitle: 'Your stations', printHow: 'Print one page for each room. Hang it at chest height, somewhere bright and clear. Not near stairs, not above furniture.', printScreen: 'No printer? Tap a station to fill the screen of a spare phone or tablet.', printNow: 'Print', printHang: 'Point the phone at the code from up to 1.5 metres away. Walk, never run.',
+  taskHealth: 'Health is waiting', taskCharge: 'Charge for your next hit', gotHealth: 'Health restored', gotCharge: 'Weapon charged!', firstThere: '{0} got there first', lava: 'Lava floor', lavaBanner: 'Scan a station in another room within 20 seconds. Walk, never climb.', lavaTask: 'Scan in another room. No climbing!', otherRoom: 'Find a station in another room', ground: 'You made it', groundText: "The lava can't hurt you", burned: 'The lava burned you', blackout: 'Blackout', blackoutBanner: 'Tracking is down. Trust your eyes.', blackoutTask: 'No names, no markers',
 };
 
 export type Lang = 'he' | 'en';

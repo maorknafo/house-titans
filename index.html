@@ -73,6 +73,17 @@
   <button id="quit" class="second warn" data-t="quit"></button>
 </dialog>
 
+<dialog id="stationSheet" class="sheet" aria-labelledby="stationTitle">
+  <button class="shut" data-label="close"></button>
+  <h2 id="stationTitle" data-t="stations"></h2>
+  <p data-t="stationsText"></p>
+  <div id="stationCount" class="tabs"></div>
+  <ol id="stationRooms"></ol>
+  <p id="stationNote" class="note" role="status"></p>
+  <a id="printLink" class="second" target="_blank" rel="noopener" data-t="printLink"></a>
+  <p class="fine" data-t="printTip"></p>
+</dialog>
+
 <dialog id="installSheet" class="sheet" aria-labelledby="installTitle">
   <button class="shut" data-label="close"></button>
   <h2 id="installTitle" data-t="install"></h2>
@@ -88,7 +99,7 @@
     <div id="qr" role="img" data-label="qr"></div>
     <p id="roomCode" dir="ltr" data-label="roomCode"></p>
   </div>
-  <button id="invite" class="second" data-t="invite"></button>
+  <div class="pair"><button id="invite" class="second" data-t="invite"></button><button id="openStations" class="second"></button></div>
   <ol id="players"></ol>
   <p id="goal" class="goal"></p>
   <ul class="rules"><li id="goalNote"></li><li data-t="rule1"></li><li data-t="rule2"></li></ul>
@@ -110,6 +121,7 @@
 <main id="game" class="screen" hidden>
   <div id="stage">
     <video id="cam" playsinline muted autoplay disablepictureinpicture></video>
+    <div id="night"></div>
     <div id="hands"></div>
     <canvas id="overlay"></canvas>
   </div>
@@ -128,6 +140,7 @@
       <p class="theirs"><b id="theirs">0</b><span id="foeName"></span><span id="foeBar" class="bar"></span></p>
     </div>
     <div id="titan"><p><span id="titanName"></span><b id="titanHealth"></b></p><span id="titanBar" class="bar"></span></div>
+    <div id="task" hidden><i></i><p><b id="taskTitle"></b><span id="taskText"></span></p><strong id="taskLeft"></strong></div>
   </header>
   <section id="role" hidden><h2 id="roleTitle"></h2><p id="roleText"></p></section>
   <div id="vitals"><p id="safeNote"></p><b id="myHealth">100</b><span id="myBar" class="bar"></span></div>

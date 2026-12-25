@@ -1,0 +1,16 @@
+@font-face{font-family:Titan;src:url(@fontsource-variable/noto-sans-hebrew/files/noto-sans-hebrew-hebrew-standard-normal.woff2) format('woff2');font-weight:100 900;font-stretch:62.5% 100%;unicode-range:U+0590-05FF,U+200C-2010,U+20AA,U+25CC,U+FB1D-FB4F}
+@font-face{font-family:Titan;src:url(@fontsource-variable/noto-sans-hebrew/files/noto-sans-hebrew-latin-standard-normal.woff2) format('woff2');font-weight:100 900;font-stretch:62.5% 100%;unicode-range:U+0000-00FF,U+2000-206F}
+*{box-sizing:border-box}
+body{margin:0;background:#132026;color:#e9e4d6;font:17px/1.45 Titan,sans-serif}
+header{max-width:620px;margin:auto;padding:28px 20px 12px}
+h1{margin:0 0 6px;font-weight:900;font-size:32px;line-height:1.1}header p{margin:0 0 8px;color:#b9c4c2}
+button{width:100%;min-height:64px;margin-top:8px;border:0;color:#141d20;font:900 24px Titan,sans-serif;background:linear-gradient(#fbf8ee,#d6cfbc 82%,#a49c87 82.5%);clip-path:polygon(14px 0,calc(100% - 14px) 0,100% 14px,100% calc(100% - 14px),calc(100% - 14px) 100%,14px 100%,0 calc(100% - 14px),0 14px)}
+#pages{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:20px;max-width:1000px;margin:auto;padding:20px}
+/* Sizes follow the page width, so screen preview and paper match. */
+section{container-type:inline-size;aspect-ratio:210/290;background:#fff;color:#000;text-align:center;cursor:zoom-in;overflow:hidden}
+.roof{display:flex;flex-direction:column;align-items:center;justify-content:flex-end;height:47cqw;margin:4cqw 6cqw 0;padding-bottom:2cqw;color:#fff;background:#000;clip-path:polygon(50% 0,100% 44%,100% 100%,0 100%,0 44%);print-color-adjust:exact;-webkit-print-color-adjust:exact}
+.roof b{font:900 19cqw/.95 Titan,sans-serif}.roof h2{margin:0;font:900 10cqw/1.15 Titan,sans-serif;font-variation-settings:'wdth' 78}
+.code{width:68cqw;margin:5.500cqw auto 4cqw}.code svg{display:block;width:100%}
+section p{margin:0 8cqw;font:600 3.2cqw/1.35 Titan,sans-serif}
+section.full{position:fixed;inset:0;z-index:2;aspect-ratio:auto;display:grid;align-content:center;cursor:zoom-out}
+@media print{@page{size:A4 portrait;margin:0}body{background:#fff}header{display:none}#pages{display:block;max-width:none;padding:0}section{width:210mm;height:296mm;aspect-ratio:auto;break-after:page;break-inside:avoid}section:last-child{break-after:auto}}

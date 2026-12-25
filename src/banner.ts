@@ -1,8 +1,8 @@
 /** Bold elimination banner. Shown when the server reports an elimination. */
-export function banner(parent: HTMLElement, title: string, detail: string) {
+export function banner(parent: HTMLElement, title: string, detail: string, look = '') {
   parent.querySelector('.banner')?.remove();
   const el = document.createElement('div');
-  el.className = 'banner';
+  el.className = `banner ${look}`;
   el.setAttribute('role', 'status');
   const strong = document.createElement('strong');
   const span = document.createElement('span');

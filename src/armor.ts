@@ -101,8 +101,8 @@ export class Armor {
     this.seenAt = -1e9;
   }
 
-  /** Returns where damage smoke should rise from, or null while the armour is hidden. */
-  draw(g: CanvasRenderingContext2D, dt: number, glow: CanvasImageSource): { x: number; y: number; u: number } | null {
+  /** In the dark only the visor and reactor can be seen. Returns where damage smoke should rise from, or null while the armour is hidden. */
+  draw(g: CanvasRenderingContext2D, dt: number, glow: CanvasImageSource, dark = false): { x: number; y: number; u: number } | null {
     const on = this.show > 0 && performance.now() - this.seenAt < this.keep;
     this.show = clamp(this.show + (on ? dt * 5 : -dt * 4));
     if (!this.show) return null;
@@ -122,7 +122,7 @@ export class Armor {
     g.beginPath();
     g.rect(left, top + from, WIDE * u, open);
     g.clip();
-    g.globalAlpha = Math.min(1, this.show * 2);
+    g.globalAlpha = Math.min(1, this.show * 2) * (dark ? 0.1 : 1);
     g.drawImage(view, left, top, WIDE * u, TALL * u);
     if (this.flash > 0.02) {
       g.globalCompositeOperation = 'lighter';
@@ -135,7 +135,7 @@ export class Armor {
     g.globalCompositeOperation = 'lighter';
     const beat = 0.6 + 0.25 * Math.sin(this.time * 5);
     const at = (ax: number, ay: number, r: number, a: number, squash = 1) => {
-      g.globalAlpha = clamp(a * this.show);
+      g.globalAlpha = clamp(a * this.show * (dark ? 1.5 : 1));
       g.drawImage(glow, x + (ax - r) * u, top + (TOP - ay - r * squash) * u, r * 2 * u, r * 2 * squash * u);
     };
     at(0, 1.13, 0.6, beat, 0.35);

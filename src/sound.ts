@@ -268,6 +268,26 @@ export const sfx = {
     // Ears ringing.
     osc('sine', 3300, 3150, 0.7, { gain: 0.03, at: 0.08 });
   },
+  /** A station opened somewhere in the house. */
+  station() {
+    [523.3, 784].forEach((f, i) => osc('triangle', f, f, 0.5, { gain: 0.16, at: i * 0.14, echo: 0.7 }));
+  },
+  claim() {
+    [523.3, 659.3, 784, 1046.5].forEach((f, i) => osc('triangle', f, f, 0.32, { gain: 0.17, at: i * 0.07, echo: 0.5 }));
+    noise('bandpass', 900, 4200, 0.35, { gain: 0.14, echo: 0.4 });
+    osc('sine', 130, 390, 0.4, { gain: 0.35 });
+  },
+  lava() {
+    noise('lowpass', 160, 620, 2, { gain: 0.8, attack: 0.5, echo: 0.4 }, 1.2);
+    osc('sawtooth', 48, 72, 1.8, { gain: 0.3, attack: 0.3, echo: 0.4 }, { ratio: 0.51, depth: 1.8 });
+    [0, 0.35, 0.7].forEach((at) => osc('square', 311, 306, 0.22, { gain: 0.09, at, echo: 0.4 }));
+  },
+  /** The power dies, then night vision switches on. */
+  blackout() {
+    osc('sawtooth', 220, 24, 1.1, { gain: 0.32, echo: 0.5 });
+    clank(0, 0.6, 0.3);
+    osc('sine', 2400, 5200, 0.45, { gain: 0.05, at: 1, attack: 0.1 });
+  },
   beep() {
     osc('sine', 620, 610, 0.13, { gain: 0.26, echo: 0.4 });
     osc('square', 1240, 1230, 0.05, { gain: 0.045 });

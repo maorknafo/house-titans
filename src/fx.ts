@@ -143,6 +143,8 @@ export class Effects {
     this.mark.age = this.wash.age = this.hurtAge = 9;
     this.shimmer = this.slow = 0;
     this.armor?.clear();
+    this.dark = this.lava = false;
+    this.lavaUp = 0;
   }
 
   // ---------- Target following ----------
@@ -347,6 +349,7 @@ export class Effects {
     g.clearRect(0, 0, this.w, this.h);
     const muzzle = rig?.muzzle();
     if (muzzle) this.drawShimmer(muzzle, dt, rig!.overheated);
+    this.drawLava(dt);
     this.drawArmor(dt);
     this.drawDissolves(dt);
     if (muzzle && rig!.overheated && (this.steam -= dt) < 0) {
@@ -743,8 +746,57 @@ export class Effects {
   armor: Armor | null = null;
   titanHealth = 1;
   private smolder = 0;
+  /** Blackout: no tracking marks. */
+  dark = false;
+  /** Lava floor on or off; the surface rises and sinks smoothly. */
+  lava = false;
+  private lavaUp = 0;
+
+  private drawLava(dt: number) {
+    this.lavaUp = clamp(this.lavaUp + (this.lava ? dt : -dt) * 1.1);
+    if (!this.lavaUp) return;
+    const { g, w, h, time } = this;
+    // Kept low and see-through: the real floor must stay visible while people walk.
+    const up = out3(this.lavaUp);
+    const top = h * (1 - 0.1 * up);
+    const edge = (x: number, lift: number) => top - lift + Math.sin(x / 44 + time * 0.8) * 6 + Math.sin(x / 17 - time * 1.5) * 2.5;
+    const heat = g.createLinearGradient(0, top - h * 0.12, 0, h);
+    heat.addColorStop(0, 'rgba(255,96,20,0)');
+    heat.addColorStop(0.5, `rgba(255,96,20,${0.3 * up})`);
+    heat.addColorStop(1, `rgba(255,120,30,${0.62 * up})`);
+    g.fillStyle = heat;
+    g.fillRect(0, top - h * 0.12, w, h);
+    // Cooling crust drifts on the melt, with light in the cracks between the plates.
+    for (let row = 0; row < 3; row++) {
+      const size = 30 + row * 14;
+      const y = top + 14 + row * h * 0.036;
+      for (let n = -1; n < w / size + 1; n++) {
+        const x = n * size * 1.16 + ((time * (7 + row * 5)) % (size * 1.16)) + (row % 2) * size * 0.5;
+        const wob = Math.sin(n * 7.3 + row * 3) * 5;
+        g.beginPath();
+        for (const [px, py] of [[-0.5, -0.1], [-0.22, -0.42], [0.2, -0.36], [0.5, 0.02], [0.28, 0.4], [-0.3, 0.38]]) g.lineTo(x + px * size + wob, y + py * size * 0.62 + Math.sin(time + n) * 1.5);
+        g.closePath();
+        g.fillStyle = `rgba(38,12,8,${0.62 * up})`;
+        g.fill();
+        g.strokeStyle = `rgba(255,170,70,${(0.45 + 0.25 * Math.sin(time * 2 + n * 2)) * up})`;
+        g.lineWidth = 1.6;
+        g.stroke();
+      }
+    }
+    g.globalCompositeOperation = 'lighter';
+    for (const [width, alpha] of [[14, 0.16], [6, 0.35], [2, 0.95]]) {
+      g.beginPath();
+      for (let x = 0; x <= w + 10; x += 10) g.lineTo(x, edge(x, 0));
+      g.strokeStyle = `rgba(255,${width > 5 ? 90 : 205},${width > 5 ? 20 : 120},${alpha * up})`;
+      g.lineWidth = width;
+      g.stroke();
+    }
+    g.globalCompositeOperation = 'source-over';
+    if (this.lava && Math.random() < dt * 14 * this.density) this.spray({ x: Math.random() * w, y: top + 10 }, 2, 260, EMBER, 1.1, false, -Math.PI / 2, 0.8);
+  }
+
   private drawArmor(dt: number) {
-    const at = this.armor?.draw(this.g, dt, this.glow.foe);
+    const at = this.armor?.draw(this.g, dt, this.glow.foe, this.dark);
     this.g.globalAlpha = 1;
     // The more it has suffered, the more it smokes and sparks.
     if (!at || this.titanHealth > 0.6 || (this.smolder -= dt) > 0) return;
@@ -755,7 +807,7 @@ export class Effects {
   }
 
   private drawTarget() {
-    if (!this.goal) return;
+    if (!this.goal || this.dark) return;
     const b = this.box;
     const { g } = this;
     const pop = 1 - out3(clamp(this.lockAge / 0.22));

@@ -3,16 +3,16 @@ const D=process.env.CAMS;const BASE=process.env.BASE||'http://localhost:4180/';
 const ok=(c,m)=>{console.log((c?'PASS ':'FAIL ')+m);if(!c)process.exitCode=1};
 (async()=>{
  const mk=async(cam,tag)=>{const b=await chromium.launch({...(process.env.LIVE?{proxy:{server:process.env.HTTPS_PROXY,bypass:'localhost'}}:{}),args:['--use-fake-device-for-media-stream','--use-fake-ui-for-media-stream',`--use-file-for-fake-video-capture=${D}/${cam}.y4m`]});
-  const x=await b.newContext({viewport:{width:390,height:844},hasTouch:true,isMobile:true});const p=await x.newPage();p.ext=new Set;p.log=[];
+  const x=await b.newContext({locale:'he-IL',viewport:{width:390,height:844},hasTouch:true,isMobile:true});const p=await x.newPage();p.ext=new Set;p.log=[];
   p.on('console',m=>/error|warn/i.test(m.type())&&!/GL Driver/.test(m.text())&&p.log.push(tag+' '+m.text().slice(0,250)));p.on('pageerror',e=>p.log.push(tag+' PAGEERR '+e.stack));
   x.on('request',r=>{if(/^http/.test(r.url()))p.ext.add(new URL(r.url()).origin)});p.b=b;return p};
  const [a,b]=await Promise.all([mk('center','A'),mk('none','B')]);
  const T=(p,s)=>p.textContent(s);
  try{
- await a.goto(BASE);await a.fill('#name','דנה');await a.screenshot({path:D+'/d_home.png'});await a.tap('#create');await a.waitForSelector('#lobby:not([hidden])');
+ await a.goto(BASE);await a.fill('#name','דנה');await a.screenshot({path:D+'/d_home.png'});await a.waitForTimeout(3600);await a.tap('#play');await a.waitForSelector('#lobby:not([hidden])');
  const code=await T(a,'#roomCode');console.log('code',code);
- await b.goto(BASE);await b.fill('#code','QQQQ');await b.tap('#join');await b.waitForFunction(()=>/לא נמצא/.test(document.getElementById('homeNote').textContent));
- await b.goto('about:blank');await b.goto(BASE+'#r='+code);await b.fill('#name','יואב');await b.screenshot({path:D+'/d_inv.png'});await b.tap('#join');await b.waitForSelector('#lobby:not([hidden])');
+ await b.goto(BASE);await b.waitForTimeout(3600);await b.tap('#openJoin');await b.fill('#code','QQQQ');await b.tap('#join');await b.waitForFunction(()=>/לא נמצא/.test(document.getElementById('joinNote').textContent));
+ await b.goto('about:blank');await b.goto(BASE+'#r='+code);await b.fill('#joinName','יואב');await b.screenshot({path:D+'/d_inv.png'});await b.tap('#join');await b.waitForSelector('#lobby:not([hidden])');
  await a.waitForFunction(()=>document.querySelector('#players .foe'),null,{timeout:5000});ok(true,'A sees B join live');await a.screenshot({path:D+'/d_lobby.png'});
  await b.reload();await b.waitForSelector('#lobby:not([hidden])');ok((await T(b,'#roomCode'))===code,'reload keeps the seat');
  await Promise.all([a,b].map(p=>p.tap('#start').then(()=>p.waitForSelector('#game:not([hidden])',{timeout:60000}))));

@@ -3,6 +3,9 @@ import type { WeaponId } from './weapons/models';
 // Every sound is synthesised from layers, so nothing has to download.
 type Ctx = BaseAudioContext;
 let ctx: Ctx | null = null;
+let master: GainNode | null = null;
+let muted = false;
+const LEVEL = 0.72;
 let dry: AudioNode;
 let room: AudioNode;
 let noiseBuf: AudioBuffer;
@@ -26,7 +29,8 @@ export function attach(c: Ctx) {
   for (let i = 0; i < 1024; i++) curve[i] = Math.tanh(((i / 511.5) - 1) * 1.7) / Math.tanh(1.7);
   drive.curve = curve;
   const out = c.createGain();
-  out.gain.value = 0.72;
+  out.gain.value = muted ? 0 : LEVEL;
+  master = out;
   drive.connect(comp).connect(out).connect(c.destination);
   const mix = c.createGain();
   mix.connect(drive);
@@ -55,6 +59,11 @@ export function attach(c: Ctx) {
   wet.gain.value = 0.5;
   send.connect(echo).connect(wet).connect(drive);
   room = send;
+}
+
+export function setMuted(m: boolean) {
+  muted = m;
+  if (master) master.gain.value = m ? 0 : LEVEL;
 }
 
 /** Must run inside a tap: iPhone unlocks audio only there. */
@@ -172,6 +181,29 @@ const fire: Record<WeaponId, (d: number) => void> = {
 };
 
 export const sfx = {
+  /** Interface: a relay click, a hatch sliding, and the heavy door for Play. */
+  tap() {
+    if (!ctx) return;
+    noise('bandpass', 3200, 1900, 0.028, { gain: 0.22 }, 1.4);
+    osc('sine', 420, 260, 0.05, { gain: 0.1 });
+  },
+  slide() {
+    if (!ctx) return;
+    noise('bandpass', 500, 1500, 0.17, { gain: 0.13, echo: 0.2 }, 0.9);
+    metal(380, 0.12, { gain: 0.07, at: 0.15 });
+  },
+  launch() {
+    if (!ctx) return;
+    osc('sine', 96, 34, 0.5, { gain: 0.6, echo: 0.3 });
+    noise('lowpass', 900, 120, 0.4, { gain: 0.35, echo: 0.4 }, 0.8);
+    metal(210, 0.5, { gain: 0.16, echo: 0.5 });
+  },
+  giant() {
+    if (!ctx) return;
+    osc('sawtooth', 62, 41, 0.9, { gain: 0.16, echo: 0.6 });
+    osc('sine', 124, 52, 0.7, { gain: 0.3, echo: 0.4 });
+    metal(150, 0.6, { gain: 0.09, at: 0.08, echo: 0.6 });
+  },
   fire: (id: WeaponId) => fire[id](0.95 + Math.random() * 0.1),
   /** Quiet cue that the weapon has recharged. */
   ready(id: WeaponId) {

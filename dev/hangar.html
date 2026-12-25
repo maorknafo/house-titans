@@ -1,0 +1,18 @@
+<!doctype html><!-- Development only: renders the hangar at chosen moments (?t=1,2,5&intro=1). -->
+<style>body{margin:0;background:#000;display:flex}canvas,img{width:390px;height:844px;display:block}#c{position:absolute;left:-999px}</style><canvas id="c"></canvas>
+<script type="module">
+import { Hangar } from '/src/home/hangar.ts';
+const q = new URLSearchParams(location.search);
+const c = document.getElementById('c');
+const h = new Hangar(c);
+h.play(q.get('intro') === '1');
+h.pause();
+let now = 0;
+for (const t of (q.get('t') ?? '6').split(',')) {
+  while (now < t * 1000) { now += 33; h.step(now, 0.033, now >= t * 1000); }
+  const i = new Image();
+  i.src = c.toDataURL();
+  document.body.append(i);
+}
+document.title = 'done';
+</script>

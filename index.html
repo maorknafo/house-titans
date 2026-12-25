@@ -5,39 +5,72 @@
 <!-- connect-src: the browser blocks requests to anything but this site and the game's room server. -->
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; font-src 'self' data:; img-src 'self' data:; media-src 'self' blob:; connect-src 'self' __API__; object-src 'none'; base-uri 'self'">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
-<meta name="theme-color" content="#0b0e11">
+<meta name="theme-color" content="#0b1215">
 <title>House Titans</title>
-<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' fill='%230b0e11'/><circle cx='16' cy='16' r='9' fill='none' stroke='%2339d0ff' stroke-width='3'/></svg>">
+<style>#boot{position:fixed;inset:0;z-index:9;display:grid;place-items:center;background:#0b1215;transition:opacity .45s}#boot.done{opacity:0;pointer-events:none}#boot svg{width:104px}#boot .scan{transform-origin:50% 50%;animation:scan 1.1s ease-in-out infinite alternate}@keyframes scan{from{transform:translateX(-26px) scaleX(.12)}to{transform:translateX(26px) scaleX(.12)}}</style>
+<link rel="icon" type="image/svg+xml" href="./icons/icon.svg">
+<link rel="apple-touch-icon" href="./icons/icon-180.png">
+<link rel="manifest" href="./manifest.webmanifest">
 </head>
 <body>
+<div id="boot" role="status">
+  <svg viewBox="0 0 100 100" aria-hidden="true"><path d="M50 8 90 44V74L72 92H28L10 74V44Z" fill="#e9e4d6"/><path d="M18 50H82V63H18Z" fill="#0b1215"/><path class="scan" d="M22 53.5H78V59.5H22Z" fill="#f0642d"/></svg>
+</div>
+
 <main id="home" class="screen">
-  <div id="armory" aria-hidden="true"></div>
-  <div id="picker" role="group" aria-label="בחירת נשק"></div>
-  <div class="home-body">
-    <h1>House<br>Titans</h1>
-    <label class="field">השם שלך<input id="name" maxlength="14" autocomplete="nickname" enterkeyhint="done"></label>
-    <form id="joinForm">
-      <label class="field">קוד חדר<input id="code" dir="ltr" maxlength="4" autocomplete="off" autocapitalize="characters" spellcheck="false" enterkeyhint="go"></label>
-      <button id="join" class="second">הצטרפות</button>
-    </form>
-    <button id="create" class="primary">יצירת חדר</button>
+  <div id="scene" aria-hidden="true"></div>
+  <button id="skip" data-t="skip" hidden></button>
+  <div class="home-ui">
+    <header class="tools">
+      <button id="lang" data-label="langSwitch"></button>
+      <button id="mute"><svg viewBox="0 0 24 24"><path d="M4 9v6h4l5 4V5L8 9z"/><path class="wave" d="M16 9a4 4 0 0 1 0 6M18.5 6.5a8 8 0 0 1 0 11"/><path class="cut" d="M16 9.5l5 5M21 9.5l-5 5"/></svg></button>
+    </header>
+    <h1 id="logo" dir="ltr"></h1>
+    <div class="tag">
+      <label class="cell who"><span data-t="pilot"></span><input id="name" maxlength="14" autocomplete="nickname" enterkeyhint="done" data-ph="namePh"></label>
+      <button id="weapon" class="cell" aria-haspopup="dialog"><span data-t="weapon"></span><svg viewBox="0 0 52 34" aria-hidden="true"><path/></svg></button>
+      <div class="cell"><span data-t="rival"></span><b data-t="noRival"></b></div>
+    </div>
+    <button id="play" class="plate" data-t="play"></button>
+    <button id="openJoin" class="second" aria-haspopup="dialog" data-t="join"></button>
     <p id="homeNote" class="note" role="alert"></p>
   </div>
 </main>
 
+<dialog id="joinSheet" class="sheet" aria-labelledby="joinTitle">
+  <button class="shut" data-label="close"></button>
+  <h2 id="joinTitle" data-t="joinTitle"></h2>
+  <p data-t="joinHint"></p>
+  <form id="joinForm">
+    <input id="code" dir="ltr" maxlength="4" autocomplete="off" autocapitalize="characters" spellcheck="false" enterkeyhint="go" data-label="code">
+    <label class="cell who"><span data-t="pilot"></span><input id="joinName" maxlength="14" autocomplete="nickname" enterkeyhint="go" data-ph="namePh"></label>
+    <p id="joinNote" class="note" role="alert"></p>
+    <button id="join" class="plate" data-t="join"></button>
+  </form>
+</dialog>
+
+<dialog id="weaponSheet" class="sheet" aria-labelledby="weaponTitle">
+  <button class="shut" data-label="close"></button>
+  <h2 id="weaponTitle" data-t="weaponTitle"></h2>
+  <div id="armory" aria-hidden="true"></div>
+  <div id="picker" role="group" data-label="weaponTitle"></div>
+  <p data-t="weaponHint"></p>
+  <button id="take" class="plate" data-t="take"></button>
+</dialog>
+
 <main id="lobby" class="screen" hidden>
-  <header class="lobby-top"><button id="leave">יציאה</button></header>
-  <p class="code-label">קוד החדר</p>
+  <header class="lobby-top"><button id="leave" data-t="leave"></button></header>
+  <p class="code-label" data-t="roomCode"></p>
   <p id="roomCode" dir="ltr"></p>
-  <div id="qr" role="img" aria-label="קוד QR להצטרפות לחדר"></div>
-  <button id="invite" class="second">שליחת הזמנה</button>
+  <div id="qr" role="img" data-label="qr"></div>
+  <button id="invite" class="second" data-t="invite"></button>
   <ol id="players"></ol>
   <ul class="rules">
-    <li>הולכים, לא רצים. מפנים את הרצפה ומתרחקים ממדרגות.</li>
-    <li>כל מי שנראה במצלמה הסכים לשחק.</li>
-    <li>הווידאו מעובד רק בטלפון. לא מוקלט ולא נשלח.</li>
+    <li data-t="rule1"></li>
+    <li data-t="rule2"></li>
+    <li data-t="rule3"></li>
   </ul>
-  <button id="start" class="primary">התחלה</button>
+  <button id="start" class="primary" data-t="start"></button>
   <p id="load" class="note" role="status"></p>
 </main>
 
@@ -52,25 +85,25 @@
     <path class="ticks" d="M0-34V-20M0 34V20M-34 0H-20M34 0H20"/><circle r="2.6"/>
   </svg>
   <p id="lock" role="status"></p>
-  <div id="fire" aria-label="ירי" role="button"></div>
+  <div id="fire" data-label="fire" role="button"></div>
   <header class="hud">
-    <button id="exit">יציאה</button>
+    <button id="exit" data-t="leave"></button>
     <div id="score"><p class="mine"><b id="hits">0</b><span id="myName"></span></p><p class="theirs"><b id="foeHits">0</b><span id="foeName"></span></p></div>
-    <button id="debugBtn">נתונים</button>
+    <button id="debugBtn" data-t="data"></button>
   </header>
   <dl id="debug" dir="ltr" hidden></dl>
-  <p id="link" role="status" hidden>מתחבר מחדש…</p>
-  <button id="swap" aria-label="החלפת נשק"></button>
+  <p id="link" role="status" hidden data-t="reconnecting"></p>
+  <button id="swap" data-label="swap"></button>
   <p id="big" aria-live="assertive"></p>
   <section id="check">
     <h2 id="checkTitle"></h2>
     <p id="checkText"></p>
-    <button id="ready" class="primary">מוכן לקרב</button>
+    <button id="ready" class="primary" data-t="imReady"></button>
   </section>
 </main>
 
 <main id="error" class="screen" hidden>
-  <div class="home-body"><h2 id="errTitle"></h2><p id="errText" class="lead"></p><button id="retry" class="primary">חזרה לחדר</button><p id="errCode" class="note" dir="ltr"></p></div>
+  <div class="home-body"><h2 id="errTitle"></h2><p id="errText" class="lead"></p><button id="retry" class="primary" data-t="back"></button><p id="errCode" class="note" dir="ltr"></p></div>
 </main>
 <script type="module" src="/src/main.ts"></script>
 </body>

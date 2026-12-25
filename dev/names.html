@@ -1,0 +1,11 @@
+<!doctype html><!-- Development only: name options set in the game's lettering. -->
+<style>body{margin:0;padding:44px;width:1000px;box-sizing:border-box;background:#0b1215;color:#e9e4d6;display:grid;grid-template-columns:1fr 1fr 1fr;gap:44px;font:700 26px sans-serif}div{background:#1a2a30;padding:34px 30px 22px;text-align:center}svg{width:100%;margin-bottom:18px}.visor{stroke:#f0642d}</style>
+<script type="module">
+import { logo } from '/src/logo.ts';
+[['HOUSE', 'TITANS'], ['STOMP', 'HOUSE'], ['HALL', 'WAR'], ['ROOF', 'TITAN'], ['HOME', 'STOMP'], ['THUD', 'HOUSE']].forEach((n, i) => {
+  const d = document.createElement('div');
+  d.innerHTML = logo(n, n.join('')) + (i || '·');
+  document.body.append(d);
+});
+document.title = 'done';
+</script>

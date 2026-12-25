@@ -770,7 +770,7 @@ export class Effects {
       const pop = t < 0.12 ? 0.5 + (t / 0.12) * 0.85 : 1 + 0.35 * Math.exp(-(t - 0.12) * 16);
       const y = p.y - (l.big ? 96 : 34) - out3(t) * 78;
       const x = p.x + l.dx * (0.6 + out3(t) * 0.7);
-      g.font = `700 ${(l.big ? 58 : 38) * pop}px Chakra, sans-serif`;
+      g.font = `700 ${(l.big ? 58 : 38) * pop}px Titan, sans-serif`;
       g.globalAlpha = Math.min(1, (1 - t) * 2.6);
       g.lineJoin = 'round';
       g.strokeStyle = 'rgba(5,9,13,.85)';

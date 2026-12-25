@@ -3,7 +3,7 @@ import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js
 
 /** Weapon space: forward is -z, up is +y. Outlines are [forward, up] points. */
 export type Outline = [number, number][];
-export type Mat = 'gun' | 'steel' | 'worn' | 'black' | 'ceramic' | 'copper' | 'glass' | 'energy' | 'hot' | 'heat';
+export type Mat = 'gun' | 'steel' | 'worn' | 'black' | 'ceramic' | 'copper' | 'glass' | 'energy' | 'hot' | 'heat' | 'enamel' | 'signal';
 
 const ENERGY = new THREE.Color(0x0fb2f5);
 
@@ -63,6 +63,41 @@ function chipped() {
   }, 3.4, true);
 }
 
+/** Machine enamel: rolled paint with grime, oil runs and small chips. */
+function enamel(base: [number, number, number]) {
+  return canvas(512, (g, s) => {
+    g.fillStyle = `rgb(${base})`;
+    g.fillRect(0, 0, s, s);
+    const blot = (n: number, color: string, r0: number, r1: number) => {
+      for (let i = 0; i < n; i++) {
+        const [x, y, r] = [Math.random() * s, Math.random() * s, r0 + Math.random() * (r1 - r0)];
+        const m = g.createRadialGradient(x, y, 0, x, y, r);
+        m.addColorStop(0, color);
+        m.addColorStop(1, 'rgba(0,0,0,0)');
+        g.fillStyle = m;
+        g.fillRect(x - r, y - r, r * 2, r * 2);
+      }
+    };
+    blot(26, 'rgba(70,52,34,.16)', 40, 130);
+    blot(18, 'rgba(255,255,255,.14)', 30, 110);
+    for (let i = 0; i < 46; i++) {
+      const [x, y, h] = [Math.random() * s, Math.random() * s, 30 + Math.random() * 130];
+      const m = g.createLinearGradient(0, y, 0, y + h);
+      m.addColorStop(0, `rgba(52,38,26,${0.12 + Math.random() * 0.3})`);
+      m.addColorStop(1, 'rgba(52,38,26,0)');
+      g.fillStyle = m;
+      g.fillRect(x, y, 1 + Math.random() * 4, h);
+    }
+    for (let i = 0; i < 110; i++) {
+      const [x, y, r] = [Math.random() * s, Math.random() * s, 0.6 + Math.random() ** 5 * 8];
+      g.fillStyle = Math.random() < 0.7 ? '#3a3f42' : '#7a4a2c';
+      g.beginPath();
+      for (let k = 0; k < 7; k++) g.lineTo(x + Math.cos(k) * r * (0.4 + Math.random()), y + Math.sin(k) * r * (0.4 + Math.random()));
+      g.fill();
+    }
+  }, 0.55, true);
+}
+
 export class Kit {
   readonly mats: Record<Mat, THREE.MeshStandardMaterial>;
   constructor() {
@@ -76,6 +111,8 @@ export class Kit {
       black: std({ color: 0x24282c, metalness: 0.3, roughness: 0.68, bumpMap: rough, bumpScale: 0.8 }),
       ceramic: std({ color: 0x838c91, metalness: 0.5, roughness: 0.55, roughnessMap: rough }),
       copper: metal(0xb0643a, 0.45),
+      enamel: std({ color: 0xffffff, map: enamel([186, 184, 172]), metalness: 0.2, roughness: 0.46 }),
+      signal: std({ color: 0xffffff, map: enamel([196, 84, 30]), metalness: 0.12, roughness: 0.52 }),
       glass: std({ color: 0x06151c, metalness: 0.2, roughness: 0.05, emissive: 0x06303f, emissiveIntensity: 0.6 }),
       energy: std({ color: 0x03212c, emissive: ENERGY, emissiveIntensity: 1.3, roughness: 0.3 }),
       hot: std({ color: 0x88e8ff, emissive: 0xc8f6ff, emissiveIntensity: 2.6 }),
@@ -111,6 +148,19 @@ export class Part extends THREE.Group {
       depth: Math.max(0.002, width - bevel * 2), bevelEnabled: true, bevelThickness: bevel, bevelSize: bevel, bevelOffset: -bevel, bevelSegments: 1,
     });
     g.translate(0, 0, -Math.max(0.002, width - bevel * 2) / 2).rotateY(Math.PI / 2).translate(x, 0, 0);
+    return this.split(g, 'getX', mat, edge);
+  }
+
+  /** Slab facing the viewer: [right, up] outline with its depth along the barrel axis. */
+  front(points: Outline, depth: number, mat: Mat | THREE.Material, z = 0, bevel = 0.03, edge: Mat = 'worn') {
+    const d = Math.max(0.002, depth - bevel * 2);
+    const g = new THREE.ExtrudeGeometry(new THREE.Shape(points.map(([x, y]) => new THREE.Vector2(x, y))), {
+      depth: d, bevelEnabled: true, bevelThickness: bevel, bevelSize: bevel, bevelOffset: -bevel, bevelSegments: 1,
+    });
+    return this.split(g.translate(0, 0, z - d / 2), 'getZ', mat, edge);
+  }
+
+  private split(g: THREE.BufferGeometry, axis: 'getX' | 'getZ', mat: Mat | THREE.Material, edge: Mat) {
     const n = g.getAttribute('normal');
     const pick = (bevels: boolean) => {
       const out = new THREE.BufferGeometry();
@@ -118,8 +168,8 @@ export class Part extends THREE.Group {
         const a = g.getAttribute(name);
         const data: number[] = [];
         for (let i = 0; i < n.count; i += 3) {
-          const nx = Math.abs(n.getX(i));
-          if ((nx > 0.15 && nx < 0.95) !== bevels) continue;
+          const k0 = Math.abs(n[axis](i));
+          if ((k0 > 0.15 && k0 < 0.95) !== bevels) continue;
           for (let k = i; k < i + 3; k++) for (let c = 0; c < a.itemSize; c++) data.push(a.getComponent(k, c));
         }
         out.setAttribute(name, new THREE.Float32BufferAttribute(data, a.itemSize));
@@ -239,9 +289,9 @@ export class Readout {
     g.fillStyle = hot ? '#1d0803' : '#021118';
     g.fillRect(0, 0, 192, 112);
     g.fillStyle = main;
-    g.font = '700 17px Chakra, sans-serif';
+    g.font = '700 17px Titan, sans-serif';
     g.fillText(hot ? 'HEAT' : this.label, 10, 22);
-    g.font = '700 48px Chakra, sans-serif';
+    g.font = '700 48px Titan, sans-serif';
     g.fillStyle = '#f2fdff';
     g.fillText(String(pct), 9, 68);
     g.fillStyle = main;

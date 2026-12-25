@@ -3,11 +3,7 @@ import { clamp, smooth, Spring } from '../spring';
 import { Kit, studio } from './kit';
 import { makeModel, type Model, type WeaponId } from './models';
 
-export const WEAPONS: { id: WeaponId; name: string }[] = [
-  { id: 'pulse', name: 'בלסטר פולס' },
-  { id: 'plasma', name: 'תותח פלזמה' },
-  { id: 'rail', name: 'רובה מסילה' },
-];
+export const WEAPONS: WeaponId[] = ['pulse', 'plasma', 'rail'];
 
 const DEPTH = 2.05;
 const LOWER_MS = 170;

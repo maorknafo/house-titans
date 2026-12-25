@@ -1,5 +1,6 @@
 import { RealtimeClient } from '@supabase/realtime-js';
 import type { RoomName } from './stations';
+import { myTag } from './rivals';
 import type { Tone } from './shirt';
 
 const URL_BASE = import.meta.env.VITE_SUPABASE_URL as string;
@@ -9,7 +10,8 @@ const SYNC_MS = 9000;
 
 export type Role = 'duelist' | 'titan' | 'hunter' | 'minion';
 export interface Player {
-  id: string; slot: number; name: string; ready: boolean; online: boolean;
+  /** `tag`: anonymous id of the phone. `title`: number of the title worn after a loss, until the next round. */
+  id: string; slot: number; tag: string | null; title: number | null; name: string; ready: boolean; online: boolean;
   hits: number; elims: number; shots: number; health: number;
   role: Role; full: number; damage: number; cooldownMs: number; shirt: Tone | null;
   /** The next hit is stronger; `damage` already includes it. */
@@ -26,6 +28,8 @@ export interface RoomState {
   code: string; phase: 'lobby' | 'live' | 'over'; startsIn: number | null; endsIn: number | null; at: number;
   /** Three or more players hunt a Titan; two fight a duel. */
   mode: 'duel' | 'hunt'; maxPlayers: number; outMs: number;
+  /** Counts the rounds played in this room. */
+  round: number;
   /** The room each station hangs in; station numbers start at 1. */
   stations: RoomName[]; beacons: Beacon[]; event: GameEvent | null;
   winner: string | null; side: 'titan' | 'hunters' | null; players: Player[];
@@ -79,11 +83,11 @@ export class Room {
   }
 
   async create(name: string) {
-    this.sit(await rpc('create_room', { p_name: name }));
+    this.sit(await rpc('create_room', { p_name: name, p_tag: myTag() }));
   }
 
   async join(code: string, name: string) {
-    this.sit(await rpc('join_room', { p_code: code, p_name: name }));
+    this.sit(await rpc('join_room', { p_code: code, p_name: name, p_tag: myTag() }));
   }
 
   /** Returns to the same seat after an accidental page reload. */

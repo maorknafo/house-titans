@@ -5,7 +5,8 @@ import { onLook, PersonDetector, type Seen } from './detector';
 import { Effects } from './fx';
 import { type Box, under } from './geometry';
 import { banner } from './banner';
-import { type Clocks, clocks, outcome, renderHud, renderResults, showTask, tickHud } from './hud';
+import { announce, hush, type Line, loadVoice } from './announcer';
+import { type Clocks, clocks, outcome, renderHud, renderResults, showTask, tally, tickHud, titleOf } from './hud';
 import { type HitEvent, NetError, type Player, Room, type RoomState } from './net';
 import type { Hangar } from './home/hangar';
 import { firstLang, type Key, lang, setLang, t } from './i18n';
@@ -15,6 +16,7 @@ import { resumeSound, setMuted, sfx, soundState, unlockSound } from './sound';
 import { type Pref, prefs, setPref } from './prefs';
 import { Scanner } from './scanner';
 import { isRoom, type RoomName, ROOMS } from './stations';
+import { forgetRivals, record, rivalOf, rivals } from './rivals';
 import type { WeaponId } from './weapons/models';
 import { type OwnWeapon, Rig, WEAPONS } from './weapons/rig';
 
@@ -71,6 +73,9 @@ let lastShot = -Infinity;
 let messageUntil = 0;
 let streak = 0;
 let streakAt = 0;
+/** Eliminations since this player was last out, and who took them out. */
+let spree = 0;
+let nemesis = '';
 let rate = 0;
 let lastDetect = 0;
 let lastFrame = 0;
@@ -99,6 +104,7 @@ function goHome(note = '') {
   stopCamera();
   state = null;
   show('home');
+  renderRivals();
   void openHangar();
   setNote(note);
 }
@@ -161,6 +167,10 @@ function renderPlayers() {
     li.textContent = p.name;
     tag.textContent = !p.online ? t('offline') : p.ready ? t('ready') : p.id === room.me ? t('thisPhone') : t('inRoom');
     if (p.ready) tag.className = 'rdy';
+    else if (p.title !== null) {
+      tag.className = 'title';
+      tag.textContent = titleOf(p);
+    }
     li.append(tag);
     return li;
   });
@@ -168,7 +178,9 @@ function renderPlayers() {
   renderStations();
   $('players').classList.toggle('many', seats > 2);
   $('goal').textContent = t(hunting() ? 'goalHunt' : 'goal');
-  $('goalNote').textContent = t(hunting() ? 'shirts' : 'goalMore');
+  const past = hunting() ? undefined : rivalOf(foe()?.tag);
+  $('goalNote').textContent = past ? (past.last === 'lose' ? t('owe', past.name) : t('headLine', past.name, past.won, past.lost)) : t(hunting() ? 'shirts' : 'goalMore');
+  $('goalNote').classList.toggle('past', !!past);
 }
 
 // ---------- Stations ----------
@@ -265,6 +277,7 @@ function startEvent(kind: 'blackout' | 'lava') {
   sfx[kind]();
   buzz(kind === 'lava' ? [120, 60, 120, 60, 240] : [240]);
   banner($('game'), t(kind), t(`${kind}Banner`), kind);
+  announce(kind);
 }
 
 function endEvent() {
@@ -373,6 +386,7 @@ async function begin() {
     note.textContent = t('openCam');
     await openCamera(video);
     cameraAllowed = true;
+    void loadVoice();
     note.textContent = t('loadLast');
     await detector.load();
     if (!state) return stopCamera();
@@ -397,6 +411,7 @@ async function begin() {
 function stopCamera() {
   session++;
   mode = 'off';
+  hush();
   clearTimeout(ending);
   ending = 0;
   result = null;
@@ -600,6 +615,7 @@ function watchClock(now: number) {
   if (left !== lastSecond) {
     if (left === 60 && lastSecond === 61) {
       say(t('lastMinute'), '', 1500);
+      announce('lastMinute');
       sfx.beep();
     }
     if (left <= 10 && left > 0) sfx.beep();
@@ -616,6 +632,8 @@ function lastBlow(s: RoomState) {
   if (ending) return;
   ending = window.setTimeout(finish, ENDING_MS);
   const fell = s.side === 'hunters';
+  announce(fell ? 'titanDown' : 'titanRules', 250);
+  sideSaid = true;
   if (fell) {
     fx.eliminate();
     sfx.shieldBreak();
@@ -640,6 +658,8 @@ function finish() {
   calmDown();
   const m = me();
   if (m) result = { s: state!, me: m };
+  const them = foe();
+  if (m && them && !hunting()) record(`${m.id}/${state!.round}`, them.tag, them.name, outcome(state!, m));
   if (mode !== 'over') {
     mode = 'over';
     clearTimeout(countTimer);
@@ -647,7 +667,12 @@ function finish() {
     big.textContent = lock.textContent = '';
     $('game').querySelector('.banner')?.remove();
     $('role').hidden = true;
-    if (m) sfx.over(outcome(state!, m));
+    if (m) {
+      const how = outcome(state!, m);
+      sfx.over(how);
+      const verdict: Line = how === 'win' ? 'victory' : how === 'lose' ? 'defeat' : 'draw';
+      announce(hunting() && !sideSaid ? (state!.side === 'hunters' ? 'titanDown' : 'titanRules') : verdict, 700);
+    }
     buzz([80, 60, 160]);
   }
   showResults();
@@ -757,6 +782,11 @@ function startCountdown(ms: number) {
   result = null;
   if (ms > 0) announceRole();
   calmDown();
+  hush();
+  void loadVoice();
+  spree = 0;
+  nemesis = '';
+  sideSaid = false;
   streak = lastSecond = atStation = 0;
   heard = -1;
   wasOut = false;
@@ -771,6 +801,7 @@ function startCountdown(ms: number) {
       if (ms > 0) {
         sfx.go();
         buzz([120]);
+        announce(hunting() ? 'hunt' : (state?.round ?? 0) % 2 ? 'start' : 'start2', 350);
       }
       return say(t('go'), '', 800);
     }
@@ -862,8 +893,29 @@ async function shoot() {
   }
 }
 
+/** Whether the winning side was already announced at the last blow. */
+let sideSaid = false;
+
+/** What the announcer makes of an elimination, told from this player's point of view. */
+function call(h: HitEvent) {
+  let line: Line | undefined;
+  if (h.by === room.me) {
+    spree++;
+    if (nemesis === h.target) {
+      line = 'revenge';
+      nemesis = '';
+    } else if (spree >= 2) line = spree === 2 ? 'streak2' : 'streak3';
+  } else if (h.target === room.me) {
+    spree = 0;
+    nemesis = h.by;
+  }
+  if (h.was === 'hunter' && h.state.players.filter((p) => p.role === 'hunter').length === 1) line = 'lastHunter';
+  if (line) announce(line, 450);
+}
+
 function onHit(h: HitEvent) {
   if (mode !== 'live') return;
+  if (h.out && h.state.phase === 'live') call(h);
   if (h.target !== room.me) {
     // Everyone hears about a fallen hunter; the shooter already has a banner.
     if (h.out && h.was === 'hunter' && h.by !== room.me && h.state.phase === 'live') {
@@ -1010,7 +1062,43 @@ function spinArmory() {
   armoryLoop = requestAnimationFrame(spin);
 }
 
-function openSheet(id: 'joinSheet' | 'stationSheet' | 'weaponSheet' | 'settingsSheet' | 'installSheet') {
+// ---------- Rivalries ----------
+
+function renderRivals() {
+  const all = rivals();
+  $('rivalName').textContent = all[0]?.name ?? t('rival');
+  $('rivalScore').replaceChildren(...(all[0] ? tally(all[0].won, all[0].lost) : [t('noRival')]));
+  $('openRivals').setAttribute('aria-label', all[0] ? t('headLine', all[0].name, all[0].won, all[0].lost) : t('rivals'));
+  $('rivalText').textContent = t(all.length ? 'rivalsText' : 'rivalsNone');
+  $('rivalList').replaceChildren(...all.map((r) => {
+    const li = document.createElement('li');
+    const name = document.createElement('span');
+    const score = document.createElement('span');
+    name.textContent = r.name;
+    score.append(...tally(r.won, r.lost));
+    score.setAttribute('role', 'img');
+    score.setAttribute('aria-label', t('wonLost', r.won, r.lost));
+    li.append(name, score);
+    return li;
+  }));
+  $('forget').hidden = !all.length;
+  $('forget').textContent = t('forget');
+  delete $('forget').dataset.sure;
+}
+$('openRivals').addEventListener('click', () => {
+  renderRivals();
+  openSheet('rivalSheet');
+});
+$('forget').addEventListener('click', () => {
+  if ($('forget').dataset.sure) {
+    forgetRivals();
+    return renderRivals();
+  }
+  $('forget').dataset.sure = '1';
+  $('forget').textContent = t('forgetSure');
+});
+
+function openSheet(id: 'rivalSheet' | 'joinSheet' | 'stationSheet' | 'weaponSheet' | 'settingsSheet' | 'installSheet') {
   sfx.slide();
   setNote('');
   $<HTMLDialogElement>(id).showModal();
@@ -1067,6 +1155,8 @@ document.querySelectorAll<HTMLInputElement>('[data-pref]').forEach((box) => {
   if (key === 'vibrate' && !('vibrate' in navigator)) box.closest('label')!.hidden = true;
   box.addEventListener('change', () => {
     setPref(key, box.checked);
+    if (key === 'announcer' && mode !== 'off') void loadVoice();
+    if ((key === 'announcer' || key === 'captions') && !box.checked) hush();
     applyPrefs();
     sfx.tap();
     if (key === 'vibrate') buzz([40]);
@@ -1123,6 +1213,8 @@ function language(next: 'he' | 'en') {
   $('lang').textContent = next === 'he' ? 'EN' : 'עב';
   document.querySelectorAll<HTMLButtonElement>('#langRow button').forEach((b) => b.setAttribute('aria-pressed', String(b.value === next)));
   renderInstall();
+  renderRivals();
+  if (mode !== 'off') void loadVoice();
   if (rig) nameWeapon(chosen);
   if (state) {
     renderPlayers();

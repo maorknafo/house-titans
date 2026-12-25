@@ -9,7 +9,7 @@ if (!['localhost', '127.0.0.1'].includes(host)) throw new Error('Local databases
 const db = new pg.Client({ connectionString: process.env.DATABASE_URL });
 await db.connect();
 await db.query('set client_min_messages = warning; drop schema if exists game cascade; drop schema if exists realtime cascade; drop schema public cascade; create schema public; grant usage on schema public to public');
-for (const f of ['tests/stub.sql', 'supabase/migrations/001_rooms.sql', 'supabase/rules.sql', 'supabase/migrations/002_match.sql', 'supabase/migrations/003_hunt.sql', 'supabase/migrations/004_stations.sql']) await db.query(await readFile(f, 'utf8'));
+for (const f of ['tests/stub.sql', 'supabase/migrations/001_rooms.sql', 'supabase/rules.sql', 'supabase/migrations/002_match.sql', 'supabase/migrations/003_hunt.sql', 'supabase/migrations/004_stations.sql', 'supabase/migrations/005_rivals.sql']) await db.query(await readFile(f, 'utf8'));
 
 const call = async (fn, ...args) => {
   await db.query('begin; set local role anon');
@@ -334,6 +334,44 @@ const tests = {
     await assert.rejects(call('set_stations', ...seat(a), ['stairs', 'kitchen']), /bad_stations/);
     await assert.rejects(call('set_stations', ...seat(a), ['hall']), /bad_stations/);
     assert.deepEqual((await call('set_stations', ...seat(a), ['hall', 'kitchen'])).stations, ['hall', 'kitchen']);
+  },
+  async 'the loser wears a title until the next round'() {
+    const { a, b } = await house([]);
+    await down(a, b);
+    await pass(200000);
+    let s = await sync(b);
+    assert.equal(get(s, a).title, null);
+    const { title } = get(s, b);
+    assert.ok(title >= 0 && title < 12);
+    for (let i = 0; i < 3; i++) assert.equal(get(await sync(a), b).title, title);
+    await call('set_ready', ...seat(a), true);
+    s = await call('set_ready', ...seat(b), true);
+    assert.deepEqual([get(s, b).title, s.round, s.phase], [null, 2, 'live']);
+  },
+  async 'a draw has no title'() {
+    const { a, b } = await house([]);
+    await pass(200000);
+    const s = await sync(a);
+    assert.deepEqual([get(s, a).title, get(s, b).title], [null, null]);
+  },
+  async 'a destroyed titan gets the title at once'() {
+    const { titan, hunters } = await hunt(3);
+    const { state } = await down(hunters[0], titan);
+    assert.deepEqual(state.players.filter((p) => p.title !== null).map((p) => p.id), [titan.player]);
+  },
+  async 'when the titan wins, one of the others gets the title'() {
+    const { titan } = await hunt(4);
+    await pass(180000);
+    const named = (await sync(titan)).players.filter((p) => p.title !== null);
+    assert.equal(named.length, 1);
+    assert.notEqual(named[0].id, titan.player);
+  },
+  async 'the room passes along anonymous tags'() {
+    await db.query('delete from game.rooms');
+    const tag = '11111111-2222-4333-8444-555555555555';
+    const a = await call('create_room', 'A', tag);
+    const b = await call('join_room', a.state.code, 'B');
+    assert.deepEqual(b.state.players.map((p) => p.tag), [tag, null]);
   },
   async 'phones cannot reach tables, secrets or helpers'() {
     const [a, b] = await match();

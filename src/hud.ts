@@ -1,5 +1,6 @@
-import { t } from './i18n';
+import { type Key, t } from './i18n';
 import type { Beacon, GameEvent, Player, RoomState } from './net';
+import { rivalOf } from './rivals';
 
 const $ = (id: string) => document.getElementById(id)!;
 const LOW = 0.4;
@@ -103,6 +104,18 @@ export function showTask(kind: '' | 'health' | 'charge' | 'lava' | 'ground' | 'b
   text('taskLeft', String(Math.max(0, Math.ceil((until - performance.now()) / 1000))));
 }
 
+export const titleOf = (p: Player) => (p.title === null ? '' : t(`title${p.title}` as Key));
+
+/** A record as two numbers in the players' colours; the player's own comes first in reading order. */
+export function tally(won: number, lost: number) {
+  return [won, lost].map((n, i) => {
+    const b = document.createElement('b');
+    b.className = i ? 'lost' : 'won';
+    b.textContent = String(n);
+    return b;
+  });
+}
+
 const accuracy = (p: Player) => (p.shots ? `${Math.round((p.hits / p.shots) * 100)}%` : '0%');
 function table(rows: (string | number)[][], mark: (row: number) => string = () => '') {
   $('stats').replaceChildren(...rows.map((cells, r) => {
@@ -140,12 +153,21 @@ export function renderResults(s: RoomState, me: Player, now: RoomState) {
     }));
     table([['', me.name, foe.name], [t('elims'), me.elims, foe.elims], [t('hits'), me.hits, foe.hits], [t('accuracy'), accuracy(me), accuracy(foe)]]);
   }
+  const crowned = [...now.players, ...s.players].find((p) => p.title !== null && s.players.some((q) => q.id === p.id));
+  $('crown').hidden = !crowned;
+  if (crowned) {
+    $('crownTitle').textContent = titleOf(crowned);
+    $('crownWho').textContent = t('titleFor', crowned.name);
+  }
+  const past = hunt ? undefined : rivalOf(foe?.tag);
+  $('head').hidden = !past;
+  if (past) $('head').replaceChildren(t('head', past.name), ...tally(past.won, past.lost));
   // Someone leaving or joining reopens the room.
   const same = now.phase === 'over';
   const mine = !!now.players.find((p) => p.id === me.id)?.ready;
   const ready = now.players.filter((p) => p.ready).length;
   $('rematchNote').textContent = !same ? (hunt ? t('changed') : t('foeGone', foe?.name ?? ''))
     : hunt ? (ready ? t('readyCount', ready, now.players.length) : '')
-    : mine ? t('waitFor', foe?.name ?? '') : ready ? t('foeWants', foe?.name ?? '') : '';
-  $('rematch').textContent = !same ? t('back') : mine ? t('cancel') : t('rematch');
+    : mine ? t('waitFor', foe?.name ?? '') : ready ? t(outcome(s, me) === 'win' ? 'foeRevenge' : 'foeWants', foe?.name ?? '') : '';
+  $('rematch').textContent = !same ? t('back') : mine ? t('cancel') : t(!hunt && outcome(s, me) === 'lose' ? 'revenge' : 'rematch');
 }

@@ -1,5 +1,7 @@
 // All player-facing text, in both languages.
 const he = {
+  announcerPref: 'קריין', captions: 'כתוביות לקריין', rivals: 'יריבויות', rivalsText: 'מאזן הדו‑קרבות שלך מול כל חבר. נשמר רק בטלפון הזה.', rivalsNone: 'אחרי הדו‑קרב הראשון המאזן יופיע כאן.', forget: 'מחיקת כל המאזנים', forgetSure: 'למחוק? לחיצה נוספת מוחקת', wonLost: '{0} ניצחונות, {1} הפסדים', head: 'המאזן שלך מול {0}', headLine: 'מול {0}: {1} ניצחונות, {2} הפסדים', owe: '{0} לקח את הסיבוב הקודם. זה הזמן לנקמה.', revenge: 'נקמה!', foeRevenge: '{0} רוצה נקמה', titleFor: 'התואר של {0} עד הסיבוב הבא',
+  title0: 'כרית הסלון', title1: 'מגנט לפגיעות', title2: 'קפטן גרביים', title3: 'אגדת המקרר', title4: 'עציץ קרבי', title5: 'שטיח אדום', title6: 'מנורת לילה', title7: 'פיג׳מה קרבית', title8: 'כריך טקטי', title9: 'מלכות הפספוסים', title10: 'הפתעת המסדרון', title11: 'ברווז אמבטיה',
   play: 'שחק', join: 'הצטרפות', skip: 'דילוג', pilot: 'השם שלך', namePh: 'כינוי', weapon: 'נשק', rival: 'יריב',
   noRival: 'עוד אין', langSwitch: 'Switch to English', close: 'סגירה', loading: 'פותחים את ההאנגר',
   joinTitle: 'מצטרפים לחבר', joinHint: 'מקלידים את הקוד שמופיע אצל מי שפתח את החדר, או סורקים את ה‑QR במצלמה של הטלפון.', code: 'קוד חדר', weaponTitle: 'הנשק שלך',
@@ -33,6 +35,8 @@ const he = {
 };
 export type Key = keyof typeof he;
 const en: Record<Key, string> = {
+  announcerPref: 'Announcer', captions: 'Announcer captions', rivals: 'Rivalries', rivalsText: 'Your duel record against each friend. Kept only on this phone.', rivalsNone: 'Your record appears here after the first duel.', forget: 'Delete all records', forgetSure: 'Delete? Tap again to confirm', wonLost: '{0} won, {1} lost', head: 'Your record against {0}', headLine: 'Against {0}: {1} won, {2} lost', owe: '{0} took the last round. Time for revenge.', revenge: 'Revenge!', foeRevenge: '{0} wants revenge', titleFor: "{0}'s title until the next round",
+  title0: 'Couch Cushion', title1: 'Hit Magnet', title2: 'Captain Socks', title3: 'Fridge Legend', title4: 'Battle Houseplant', title5: 'Red Carpet', title6: 'Night Light', title7: 'Combat Pyjamas', title8: 'Tactical Sandwich', title9: 'Royalty of Misses', title10: 'Hallway Surprise', title11: 'Rubber Duck',
   play: 'PLAY', join: 'Join', skip: 'Skip', pilot: 'Your name', namePh: 'Nickname', weapon: 'Weapon', rival: 'Rival',
   noRival: 'None yet', langSwitch: 'מעבר לעברית', close: 'Close', loading: 'Opening the hangar',
   joinTitle: 'Join a friend', joinHint: 'Type the code shown on the phone that opened the room, or scan its QR with your phone camera.', code: 'Room code', weaponTitle: 'Your weapon',

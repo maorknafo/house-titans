@@ -260,3 +260,16 @@ select{flex:1;min-width:0;height:56px;border:0;border-radius:0;color:var(--text)
 .banner:is(.lava,.blackout){width:min(84vw,340px);animation-duration:3.2s}.banner:is(.lava,.blackout) strong{font-size:46px;animation-duration:3.2s}
 .hunt:has(#task:not([hidden])) #link{top:calc(212px + env(safe-area-inset-top))}#game:not(.hunt):has(#task:not([hidden])) :is(#link,#debug){top:calc(150px + env(safe-area-inset-top))}
 @media(prefers-reduced-motion:reduce){#task{animation:none}}
+
+/* Rivalries, titles and the announcer */
+#rivalScore,#rivalList li span+span{display:flex;gap:18px}#rivalScore b,#rivalList b,#head b{position:relative;font-weight:900;color:var(--charge)}:is(#rivalScore,#rivalList,#head) .lost{color:#ff8a61}
+:is(#rivalScore,#rivalList,#head) b+b::before{content:"";position:absolute;inset-inline-start:-12px;top:42%;width:6px;height:6px;background:var(--dim)}
+#rivalName{max-width:100%;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}#rivalScore b{font-size:24px;line-height:1}
+#rivalList{margin:0 0 8px;padding:0;list-style:none}#rivalList li{display:flex;align-items:center;justify-content:space-between;gap:12px;min-height:56px;border-bottom:1px solid #4d646c66;font:700 19px/1.2 Titan,sans-serif}#rivalList li>span:first-child{overflow:hidden;white-space:nowrap;text-overflow:ellipsis}#rivalList b{font-size:28px}
+#forget{width:100%}#forget[data-sure]{color:#ff8a61}
+#players .title{color:var(--signal);font-weight:700}.rules .past{color:var(--text);font-weight:700}
+#crown{display:flex;flex-direction:column;align-items:center;margin:14px auto 0;padding:9px 26px 10px;color:#141d20;background:var(--bone);clip-path:polygon(12px 0,calc(100% - 12px) 0,100% 50%,calc(100% - 12px) 100%,12px 100%,0 50%);animation:come .45s .5s var(--out) both}#crown b{font:900 27px/1.1 Titan,sans-serif;font-variation-settings:'wdth' 78}#crown span{font:600 14px/1.3 Titan,sans-serif}
+#head{display:flex;align-items:center;justify-content:center;gap:18px;margin:14px 0 0;font:700 18px/1.2 Titan,sans-serif}#head b{font-size:28px}#head+#stats{margin-top:10px}
+#caption{position:absolute;inset:auto 0 calc(33% + env(safe-area-inset-bottom));z-index:1;width:fit-content;max-width:min(86vw,340px);margin:0 auto;padding:6px 14px 7px;color:var(--text);background:#0b1215e0;font:700 18px/1.3 Titan,sans-serif;text-align:center;pointer-events:none}#caption:empty,#game:has(#results:not([hidden])) #caption{display:none}
+@media(max-height:700px){#crown{margin-top:8px;padding:5px 22px 6px}#crown b{font-size:22px}#head{margin-top:8px;font-size:16px}#head b{font-size:23px}}
+@media(prefers-reduced-motion:reduce){#crown{animation:none}}

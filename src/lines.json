@@ -1,0 +1,17 @@
+{
+  "start":       { "he": "הבית הוא הזירה. קרב!", "en": "This house is the arena. Fight!" },
+  "start2":      { "he": "אין איפה להתחבא. קרב!", "en": "Nowhere to hide. Fight!" },
+  "hunt":        { "he": "הטיטאן התעורר. הציד מתחיל!", "en": "The Titan is awake. The hunt begins!" },
+  "revenge":     { "he": "נקמה!", "en": "Revenge!" },
+  "streak2":     { "he": "חיסול כפול!", "en": "Double takedown!" },
+  "streak3":     { "he": "אין מי שיעצור את זה!", "en": "Nothing can stop this!" },
+  "lastHunter":  { "he": "נשאר צייד אחד.", "en": "One hunter remains." },
+  "lastMinute":  { "he": "דקה אחרונה!", "en": "Final minute!" },
+  "blackout":    { "he": "האורות כבים. האפלה!", "en": "Lights out. Blackout!" },
+  "lava":        { "he": "הרצפה היא לבה! הולכים, לא מטפסים.", "en": "The floor is lava! Walk, never climb." },
+  "titanDown":   { "he": "הטיטאן הושמד!", "en": "The Titan is destroyed!" },
+  "titanRules":  { "he": "הבית שייך לטיטאן.", "en": "This house belongs to the Titan." },
+  "victory":     { "he": "ניצחון!", "en": "Victory!" },
+  "defeat":      { "he": "תבוסה. אבל תמיד יש סיבוב הבא.", "en": "Defeated. But there is always another round." },
+  "draw":        { "he": "תיקו! זה עוד לא נגמר.", "en": "A draw! This is not over." }
+}

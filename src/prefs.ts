@@ -2,7 +2,7 @@
 const STORE = 'house-titans-prefs';
 const calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
 
-export const prefs = { sound: true, vibrate: true, lessFlash: calm, lessShake: calm, stats: false };
+export const prefs = { sound: true, announcer: true, captions: true, vibrate: true, lessFlash: calm, lessShake: calm, stats: false };
 export type Pref = keyof typeof prefs;
 
 try {

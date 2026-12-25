@@ -9,7 +9,7 @@ const pool = new pg.Pool({ connectionString: process.env.DATABASE_URL });
 const listener = new pg.Client({ connectionString: process.env.DATABASE_URL });
 await listener.connect();
 await listener.query('listen rt');
-const types = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.wasm': 'application/wasm', '.woff2': 'font/woff2' };
+const types = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.mp3': 'audio/mpeg', '.wasm': 'application/wasm', '.woff2': 'font/woff2' };
 const server = http.createServer(async (req, res) => {
   const { pathname } = new URL(req.url, 'http://x');
   if (pathname.startsWith('/rest/v1/rpc/')) {
@@ -34,7 +34,8 @@ const server = http.createServer(async (req, res) => {
   }
   const file = normalize(pathname === '/' ? '/index.html' : pathname);
   try {
-    res.writeHead(200, { 'content-type': types[extname(file)] ?? 'application/octet-stream' }).end(await readFile(join('dist', file)));
+    const body = await readFile(join('dist', file));
+    res.writeHead(200, { 'content-type': types[extname(file)] ?? 'application/octet-stream' }).end(body);
   } catch {
     res.writeHead(404).end();
   }

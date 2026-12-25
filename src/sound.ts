@@ -8,6 +8,8 @@ let muted = false;
 const LEVEL = 0.72;
 let dry: AudioNode;
 let room: AudioNode;
+let voice: AudioNode;
+let bed: GainNode;
 let noiseBuf: AudioBuffer;
 let crackleBuf: AudioBuffer;
 /** Extra start offset, used only when sounds are rendered offline for checking. */
@@ -34,7 +36,12 @@ export function attach(c: Ctx) {
   drive.connect(comp).connect(out).connect(c.destination);
   const mix = c.createGain();
   mix.connect(drive);
-  dry = mix;
+  dry = bed = mix;
+  // The announcer skips the saturation, so words stay clear.
+  const talk = c.createGain();
+  talk.gain.value = 1.5;
+  talk.connect(comp);
+  voice = talk;
 
   const rate = c.sampleRate;
   const buffer = (seconds: number, fill: (i: number, n: number, ch: number) => number, channels = 1) => {
@@ -82,6 +89,28 @@ export function unlockSound() {
 export const resumeSound = () => {
   if (ctx && 'resume' in ctx) void (ctx as AudioContext).resume().catch(() => {});
 };
+
+export const decode = async (data: ArrayBuffer) => ctx && ctx.decodeAudioData(data);
+
+/** Plays an announcer clip over quieter game sounds. Returns a way to cut it off. */
+export function speak(clip: AudioBuffer): () => void {
+  if (!ctx) return () => {};
+  const now = ctx.currentTime;
+  const src = ctx.createBufferSource();
+  src.buffer = clip;
+  src.connect(voice);
+  bed.gain.cancelScheduledValues(now);
+  bed.gain.setTargetAtTime(0.5, now, 0.04);
+  bed.gain.setTargetAtTime(1, now + clip.duration, 0.15);
+  src.start();
+  return () => {
+    try {
+      src.stop();
+    } catch { /* already over */ }
+    bed.gain.cancelScheduledValues(ctx!.currentTime);
+    bed.gain.setTargetAtTime(1, ctx!.currentTime, 0.1);
+  };
+}
 
 interface Voice { gain: number; at?: number; attack?: number; echo?: number }
 

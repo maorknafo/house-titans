@@ -30,7 +30,7 @@
     <div class="tag">
       <label class="cell who"><span data-t="pilot"></span><input id="name" maxlength="14" autocomplete="nickname" enterkeyhint="done" data-ph="namePh"></label>
       <button id="weapon" class="cell" aria-haspopup="dialog"><span data-t="weapon"></span><svg viewBox="0 0 52 34" aria-hidden="true"><path/></svg></button>
-      <div class="cell"><span data-t="rival"></span><b data-t="noRival"></b></div>
+      <button id="openRivals" class="cell" aria-haspopup="dialog"><span id="rivalName"></span><b id="rivalScore"></b></button>
     </div>
     <button id="play" class="plate" data-t="play"></button>
     <button id="openJoin" class="second" aria-haspopup="dialog" data-t="join"></button>
@@ -64,6 +64,8 @@
   <button class="shut" data-label="close"></button>
   <h2 id="settingsTitle" data-t="settings"></h2>
   <label class="row"><span data-t="sound"></span><input type="checkbox" role="switch" data-pref="sound"></label>
+  <label class="row"><span data-t="announcerPref"></span><input type="checkbox" role="switch" data-pref="announcer"></label>
+  <label class="row"><span data-t="captions"></span><input type="checkbox" role="switch" data-pref="captions"></label>
   <label class="row"><span data-t="vibrate"></span><input type="checkbox" role="switch" data-pref="vibrate"></label>
   <label class="row"><span data-t="lessFlash"></span><input type="checkbox" role="switch" data-pref="lessFlash"></label>
   <label class="row"><span data-t="lessShake"></span><input type="checkbox" role="switch" data-pref="lessShake"></label>
@@ -71,6 +73,14 @@
   <div class="row" id="langRow"><span data-t="language"></span><button value="he" lang="he">עברית</button><button value="en" lang="en">English</button></div>
   <button id="settingsInstall" class="second" data-t="install"></button>
   <button id="quit" class="second warn" data-t="quit"></button>
+</dialog>
+
+<dialog id="rivalSheet" class="sheet" aria-labelledby="rivalTitle">
+  <button class="shut" data-label="close"></button>
+  <h2 id="rivalTitle" data-t="rivals"></h2>
+  <p id="rivalText"></p>
+  <ol id="rivalList"></ol>
+  <button id="forget" class="quiet"></button>
 </dialog>
 
 <dialog id="stationSheet" class="sheet" aria-labelledby="stationTitle">
@@ -149,6 +159,7 @@
   <p id="link" role="status" hidden data-t="reconnecting"></p>
   <button id="swap" data-label="swap"></button>
   <p id="big" aria-live="assertive"></p>
+  <p id="caption"></p>
   <section id="check">
     <h2><i id="chip" hidden></i><span id="checkTitle"></span></h2>
     <p id="checkText"></p>
@@ -159,6 +170,8 @@
   </section>
   <section id="results" hidden>
     <div class="house"><p id="verdict"></p><p id="final"></p></div>
+    <p id="crown" hidden><b id="crownTitle"></b><span id="crownWho"></span></p>
+    <p id="head" hidden></p>
     <table id="stats"></table>
     <footer><p id="rematchNote" class="note" role="status"></p><button id="rematch" class="plate"></button><button id="toHome" class="quiet" data-t="leave"></button></footer>
   </section>

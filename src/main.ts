@@ -5,7 +5,7 @@ import { onLook, PersonDetector, type Seen } from './detector';
 import { Effects } from './fx';
 import { type Box, under } from './geometry';
 import { banner } from './banner';
-import { announce, hush, type Line, loadVoice } from './announcer';
+import { announce, hush, type Line, unlockVoice } from './announcer';
 import { type Clocks, clocks, outcome, renderHud, renderResults, showTask, tally, tickHud, titleOf } from './hud';
 import { type HitEvent, NetError, type Player, Room, type RoomState } from './net';
 import type { Hangar } from './home/hangar';
@@ -380,13 +380,13 @@ async function begin() {
   $<HTMLButtonElement>('start').disabled = $<HTMLButtonElement>('allow').disabled = true;
   // Keep first: iPhone requires these requests inside the tap itself.
   const unlocked = unlockFromTap();
+  unlockVoice();
   const note = $('perms').hidden ? $('load') : $('permNote');
   try {
     await unlocked;
     note.textContent = t('openCam');
     await openCamera(video);
     cameraAllowed = true;
-    void loadVoice();
     note.textContent = t('loadLast');
     await detector.load();
     if (!state) return stopCamera();
@@ -783,7 +783,6 @@ function startCountdown(ms: number) {
   if (ms > 0) announceRole();
   calmDown();
   hush();
-  void loadVoice();
   spree = 0;
   nemesis = '';
   sideSaid = false;
@@ -1155,7 +1154,6 @@ document.querySelectorAll<HTMLInputElement>('[data-pref]').forEach((box) => {
   if (key === 'vibrate' && !('vibrate' in navigator)) box.closest('label')!.hidden = true;
   box.addEventListener('change', () => {
     setPref(key, box.checked);
-    if (key === 'announcer' && mode !== 'off') void loadVoice();
     if ((key === 'announcer' || key === 'captions') && !box.checked) hush();
     applyPrefs();
     sfx.tap();
@@ -1214,7 +1212,6 @@ function language(next: 'he' | 'en') {
   document.querySelectorAll<HTMLButtonElement>('#langRow button').forEach((b) => b.setAttribute('aria-pressed', String(b.value === next)));
   renderInstall();
   renderRivals();
-  if (mode !== 'off') void loadVoice();
   if (rig) nameWeapon(chosen);
   if (state) {
     renderPlayers();
@@ -1320,6 +1317,7 @@ $('relock').addEventListener('click', () => {
   renderCheck();
 });
 $('ready').addEventListener('click', async () => {
+  unlockVoice();
   const btn = $<HTMLButtonElement>('ready');
   btn.disabled = true;
   try {

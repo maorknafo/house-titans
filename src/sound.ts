@@ -8,7 +8,6 @@ let muted = false;
 const LEVEL = 0.72;
 let dry: AudioNode;
 let room: AudioNode;
-let voice: AudioNode;
 let bed: GainNode;
 let noiseBuf: AudioBuffer;
 let crackleBuf: AudioBuffer;
@@ -37,11 +36,6 @@ export function attach(c: Ctx) {
   const mix = c.createGain();
   mix.connect(drive);
   dry = bed = mix;
-  // The announcer skips the saturation, so words stay clear.
-  const talk = c.createGain();
-  talk.gain.value = 1.5;
-  talk.connect(comp);
-  voice = talk;
 
   const rate = c.sampleRate;
   const buffer = (seconds: number, fill: (i: number, n: number, ch: number) => number, channels = 1) => {
@@ -90,26 +84,9 @@ export const resumeSound = () => {
   if (ctx && 'resume' in ctx) void (ctx as AudioContext).resume().catch(() => {});
 };
 
-export const decode = async (data: ArrayBuffer) => ctx && ctx.decodeAudioData(data);
-
-/** Plays an announcer clip over quieter game sounds. Returns a way to cut it off. */
-export function speak(clip: AudioBuffer): () => void {
-  if (!ctx) return () => {};
-  const now = ctx.currentTime;
-  const src = ctx.createBufferSource();
-  src.buffer = clip;
-  src.connect(voice);
-  bed.gain.cancelScheduledValues(now);
-  bed.gain.setTargetAtTime(0.5, now, 0.04);
-  bed.gain.setTargetAtTime(1, now + clip.duration, 0.15);
-  src.start();
-  return () => {
-    try {
-      src.stop();
-    } catch { /* already over */ }
-    bed.gain.cancelScheduledValues(ctx!.currentTime);
-    bed.gain.setTargetAtTime(1, ctx!.currentTime, 0.1);
-  };
+/** Lowers the game sounds while the announcer talks. */
+export function duck(on: boolean) {
+  if (ctx) bed.gain.setTargetAtTime(on ? 0.4 : 1, ctx.currentTime, on ? 0.04 : 0.15);
 }
 
 interface Voice { gain: number; at?: number; attack?: number; echo?: number }
@@ -296,6 +273,12 @@ export const sfx = {
     noise('highpass', 2000, 1400, 0.42, { gain: 0.4, at: 0.04 }, 0.8, crackleBuf);
     // Ears ringing.
     osc('sine', 3300, 3150, 0.7, { gain: 0.03, at: 0.08 });
+  },
+  /** The hit that opens every announcement. */
+  herald() {
+    osc('sine', 150, 38, 0.8, { gain: 0.7, echo: 0.6 });
+    [98, 146.8, 196].forEach((f) => osc('sawtooth', f, f * 0.995, 0.7, { gain: 0.08, attack: 0.01, echo: 0.7 }));
+    noise('lowpass', 1400, 90, 0.5, { gain: 0.3, echo: 0.5 }, 1.2);
   },
   /** A station opened somewhere in the house. */
   station() {

@@ -92,11 +92,11 @@ export class Room {
       .channel(seat.topic, { config: { private: true } })
       .on('broadcast', { event: 'state' }, ({ payload }) => this.accept(payload as RoomState))
       .on('broadcast', { event: 'hit' }, ({ payload }) => this.onHit(payload as HitEvent))
-      .subscribe((status) => {
+      .subscribe((status, err) => {
         this.onLink(status === 'SUBSCRIBED');
         // Catch up on anything missed while joining or reconnecting.
         if (status === 'SUBSCRIBED') void this.sync();
-        else if (status !== 'CLOSED') console.warn('realtime', status);
+        else if (status !== 'CLOSED') console.warn('realtime', status, err?.message ?? '');
       });
     this.timer = window.setInterval(() => void this.sync(), SYNC_MS);
   }

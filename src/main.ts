@@ -6,7 +6,8 @@ import { Effects } from './fx';
 import { type Box, targetAt } from './geometry';
 import { type HitEvent, NetError, Room, type RoomState } from './net';
 import { resumeSound, sfx, soundState } from './sound';
-import { Weapon } from './weapon';
+import type { WeaponId } from './weapons/models';
+import { Rig, WEAPONS } from './weapons/rig';
 
 const $ = <T extends Element = HTMLElement>(id: string) => document.getElementById(id) as unknown as T;
 const screens = ['home', 'lobby', 'game', 'error'].map((id) => $(id));
@@ -20,15 +21,17 @@ const big = $('big');
 const COOLDOWN_MS = 560;
 /** Rest between detections so the phone stays cooler. */
 const MIN_GAP_MS = 30;
-const BOLT_MS = 90;
 const MESSAGE_MS = 750;
 const STREAK_MS = 3500;
+/** Shown on a hit. The match rule itself belongs to the server. */
+const DAMAGE = 20;
+const SLOW_FRAME_S = 0.027;
 const calm = matchMedia('(prefers-reduced-motion: reduce)');
 
 const detector = new PersonDetector();
 const room = new Room();
-const fx = new Effects($<HTMLCanvasElement>('overlay'));
-let weapon: Weapon | null = null;
+const fx = new Effects($<HTMLCanvasElement>('overlay'), video);
+let rig: Rig | null = null;
 
 /** check: camera test and waiting. count: server countdown. live: shots count. */
 let mode: 'off' | 'check' | 'count' | 'live' = 'off';
@@ -44,10 +47,11 @@ let rate = 0;
 let lastDetect = 0;
 let lastFrame = 0;
 let boxes: Box[] = [];
+let frameAvg = 0.016;
+let slowFrames = 0;
 /** Increases whenever the camera session starts or stops, so late results are ignored. */
 let session = 0;
 
-const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
 const show = (id: string) => screens.forEach((s) => s.toggleAttribute('hidden', s.id !== id));
 const me = () => state?.players.find((p) => p.id === room.me);
 const foe = () => state?.players.find((p) => p.id !== room.me);
@@ -67,6 +71,7 @@ function goHome(note = '') {
   stopCamera();
   state = null;
   show('home');
+  openArmory();
   $('homeNote').textContent = note;
 }
 
@@ -184,11 +189,8 @@ async function begin() {
     if (!state) return stopCamera();
     session++;
     show('game');
-    try {
-      weapon ??= new Weapon($<HTMLCanvasElement>('weapon'), COOLDOWN_MS);
-    } catch (e) {
-      console.warn('3D weapon unavailable', e);
-    }
+    rig?.mount($('hands'), 'hand');
+    if (rig) sfx.equip(rig.id);
     startCheck();
     resize();
     void keepAwake();
@@ -250,9 +252,21 @@ function frame(now: number) {
   if (mode === 'off') return;
   const dt = Math.min(0.05, (now - lastFrame) / 1000);
   lastFrame = now;
-  weapon?.frame(now, dt, mode === 'live');
-  fx.frame(now, dt);
+  rig?.frame(now, dt, mode === 'live' || mode === 'count');
+  fx.frame(dt, rig);
+  watchSpeed(dt);
   requestAnimationFrame(frame);
+}
+
+/** Sheds pixels and particles if the phone stays slow, so aiming remains smooth. */
+function watchSpeed(dt: number) {
+  frameAvg += (dt - frameAvg) * 0.04;
+  slowFrames = frameAvg > SLOW_FRAME_S ? slowFrames + 1 : 0;
+  if (slowFrames < 60) return;
+  slowFrames = -120;
+  frameAvg = 0.016;
+  rig?.lowerQuality();
+  fx.lowerQuality();
 }
 
 // ---------- Match flow ----------
@@ -271,7 +285,7 @@ function renderCheck() {
   const mine = !!me()?.ready;
   const other = foe();
   $('checkTitle').textContent = mine ? (other ? `מחכים ל${other.name}` : 'מחכים שחבר יצטרף') : 'בדיקת מצלמה';
-  $('checkText').textContent = mine ? 'הקרב יתחיל כששני השחקנים מוכנים.' : 'מכוונים לחבר. כשהכוונת ורודה, הזיהוי עובד.';
+  $('checkText').textContent = mine ? 'הקרב יתחיל כששני השחקנים מוכנים.' : 'מכוונים לחבר. כשהכוונת כתומה, הזיהוי עובד.';
   $('ready').textContent = mine ? 'עוד רגע, לא מוכן' : 'מוכן לקרב';
 }
 
@@ -321,14 +335,15 @@ async function shoot() {
   const id = session;
   // The frame is captured at the tap, so the shot is judged on what was under the crosshair then.
   const seen = detector.detect(video, innerWidth, innerHeight);
-  sfx.fire();
-  weapon?.fire(now);
-  fx.bolt(weapon?.muzzleAt(innerWidth, innerHeight) ?? { x: innerWidth * 0.75, y: innerHeight });
+  rig?.fire(now);
+  const kind = rig?.id ?? 'pulse';
+  sfx.fire(kind);
+  fx.fire(kind, rig?.muzzle() ?? { x: innerWidth * 0.75, y: innerHeight });
   if (!calm.matches) $('stage').animate([{ transform: 'none' }, { transform: 'translateY(5px) scale(1.012)' }, { transform: 'none' }], 110);
   let target: Box | null;
   try {
-    const [found] = await Promise.all([seen, wait(BOLT_MS)]);
-    target = targetAt(found, innerWidth / 2, innerHeight / 2);
+    // Effects never delay this: the hit is decided and sent as soon as detection answers.
+    target = targetAt(await seen, innerWidth / 2, innerHeight / 2);
   } catch (e) {
     if (id === session) fail(e);
     return;
@@ -337,14 +352,14 @@ async function shoot() {
   if (target) {
     streak = now - streakAt < STREAK_MS ? streak + 1 : 1;
     streakAt = now;
-    fx.impact(target);
-    sfx.impact(streak);
+    fx.impact(target, DAMAGE, kind);
+    sfx.impact(streak, kind);
     buzz([25, 30, 55]);
-    note(streak > 1 ? `פגיעה ×${streak}` : 'פגיעה!', true);
+    note(streak > 1 ? `רצף ×${streak}` : 'פגיעה!', true);
   } else {
     streak = 0;
     fx.miss();
-    sfx.fizzle();
+    sfx.miss();
     note('החטאה');
   }
   try {
@@ -369,7 +384,7 @@ function onHit(h: HitEvent) {
   if (calm.matches) return;
   const jolt = [[-14, 8], [12, -9], [-9, -6], [6, 5], [-3, 2], [0, 0]].map(([x, y], i) => ({
     transform: `translate(${x}px,${y}px) rotate(${x / 9}deg) scale(1.05)`,
-    filter: i < 3 ? 'contrast(1.5) saturate(2.2) hue-rotate(-25deg)' : 'none',
+    filter: i < 3 ? 'contrast(1.35) saturate(1.5) sepia(.35) brightness(1.15)' : 'none',
   }));
   $('stage').animate([...jolt, { transform: 'none', filter: 'none' }], { duration: 380, easing: 'ease-out' });
 }
@@ -403,6 +418,7 @@ function renderDebug() {
     ['sound', soundState()],
     ['awake', status.wake],
     ['vibrate', status.vibrate],
+    ['frame', `${Math.round(frameAvg * 1000)} ms`],
   ];
   debug.replaceChildren(
     ...rows.flatMap(([k, v]) => {
@@ -417,8 +433,70 @@ function renderDebug() {
 
 function resize() {
   fx.resize(innerWidth, innerHeight);
-  weapon?.resize(innerWidth, innerHeight);
+  if (rig) {
+    const box = rig.canvas.parentElement;
+    if (box?.clientWidth) rig.resize(box.clientWidth, box.clientHeight);
+  }
 }
+
+// ---------- Weapons (cosmetic: identical stats) ----------
+
+const ICONS: Record<WeaponId, string> = {
+  pulse: 'M4 12h12l3-4h26l3 5v7H34l-3 0-2 11h-8l2-11h-7l-3-4H4z',
+  plasma: 'M3 8l7 3h9V7h11v3h5V6h15v16H38l-2 9h-8l1-9H19v-4h-9l-7 3 4-7z',
+  rail: 'M2 9h26l4 2h18v9H40l-2 10h-6l1-10h-7l-4-3H2l20-4zM32 4h12v5H32z',
+};
+
+try {
+  rig = new Rig(COOLDOWN_MS);
+  rig.onReady = () => mode === 'live' && sfx.ready(rig!.id);
+  rig.onOverheat = () => sfx.overheat();
+} catch (e) {
+  console.warn('3D weapons unavailable', e);
+  document.body.classList.add('nogun');
+}
+
+function pick(id: WeaponId) {
+  if (!rig) return;
+  rig.select(id, performance.now());
+  if (mode !== 'off') sfx.equip(id);
+  document.querySelectorAll<HTMLButtonElement>('#picker button').forEach((b) => b.setAttribute('aria-pressed', String(b.value === id)));
+  $('swap').innerHTML = `<svg viewBox="0 0 52 34"><path d="${ICONS[id]}"/></svg>`;
+  try {
+    localStorage.setItem('house-titans-weapon', id);
+  } catch { /* storage unavailable */ }
+}
+
+let armoryLoop = 0;
+function openArmory() {
+  if (!rig) return;
+  rig.mount($('armory'), 'inspect');
+  cancelAnimationFrame(armoryLoop);
+  let last = performance.now();
+  const spin = (now: number) => {
+    if ($('home').hidden) return;
+    rig!.frame(now, Math.min(0.05, (now - last) / 1000), true);
+    last = now;
+    armoryLoop = requestAnimationFrame(spin);
+  };
+  armoryLoop = requestAnimationFrame(spin);
+}
+
+$('picker').append(
+  ...WEAPONS.map(({ id, name }) => {
+    const b = document.createElement('button');
+    b.value = id;
+    b.textContent = name;
+    b.addEventListener('click', () => pick(id));
+    return b;
+  }),
+);
+$('swap').addEventListener('click', () => {
+  if (!rig) return;
+  const i = WEAPONS.findIndex((w) => w.id === rig!.target);
+  pick(WEAPONS[(i + 1) % WEAPONS.length].id);
+});
+$('armory').addEventListener('pointermove', (e) => (e.buttons || e.pointerType === 'touch') && rig?.drag(e.movementX));
 
 // ---------- Wiring ----------
 
@@ -496,6 +574,12 @@ const applyInvite = () => {
   codeInput.value = invited.toUpperCase();
   $('home').classList.add('invited');
 };
+let saved: string | null = null;
+try {
+  saved = localStorage.getItem('house-titans-weapon');
+} catch { /* storage unavailable */ }
+pick(WEAPONS.find((w) => w.id === saved)?.id ?? 'pulse');
+openArmory();
 applyInvite();
 window.addEventListener('hashchange', applyInvite);
 // A fresh invitation wins over a seat left from an earlier room.

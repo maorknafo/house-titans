@@ -1,0 +1,7 @@
+<!doctype html>
+<!-- Development only: deterministic effects reel. Query: bg (image URL), t0/t1 (seconds). Not part of the build. -->
+<html dir="rtl"><link rel="stylesheet" href="/src/style.css">
+<style>body{background:#000}#game{width:390px;height:844px;inset:auto}#cam{position:absolute}</style>
+<div id="game"><div id="stage"><canvas id="cam" width="390" height="844"></canvas><div id="hands"></div><canvas id="overlay"></canvas></div>
+<svg id="reticle" class="on" viewBox="-60 -60 120 120"><g class="ring"><path d="M-42-16A45 45 0 0 1-16-42M16-42A45 45 0 0 1 42-16M42 16A45 45 0 0 1 16 42M-16 42A45 45 0 0 1-42 16"/></g><path class="ticks" d="M0-34V-20M0 34V20M-34 0H-20M34 0H20"/><circle r="2.6"/></svg></div>
+<script type="module" src="./preview.ts"></script></html>

@@ -26,6 +26,7 @@ const ok=(c,m)=>{console.log((c?'PASS ':'FAIL ')+m);if(!c)process.exitCode=1};
  for(let i=0;i<2;i++){await a.touchscreen.tap(195,650);await a.waitForTimeout(1100)}await shotsB;
  await b.touchscreen.tap(195,650);await b.waitForTimeout(1500);
  await a.waitForTimeout(500);
+ await a.tap('#swap');await a.waitForTimeout(700);await a.screenshot({path:D+'/d_swap.png'});
  ok(await T(a,'#hits')==='3'&&await T(b,'#foeHits')==='3','3 hits on both phones: '+await T(a,'#hits')+'/'+await T(b,'#foeHits'));
  ok(await T(b,'#hits')==='0','B aimed at no one, 0 hits');
  await b.tap('#exit');await a.waitForSelector('#check:not([hidden])',{timeout:4000});ok(await T(a,'#foeName')==='','A returns to check when B leaves');

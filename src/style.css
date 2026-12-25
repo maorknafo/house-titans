@@ -1,7 +1,7 @@
 @font-face{font-family:Rubik;src:url(@fontsource-variable/rubik/files/rubik-hebrew-wght-normal.woff2) format('woff2');font-weight:300 900;unicode-range:U+0590-05FF,U+200C-2010,U+20AA,U+25CC,U+FB1D-FB4F}
 @font-face{font-family:Rubik;src:url(@fontsource-variable/rubik/files/rubik-latin-wght-normal.woff2) format('woff2');font-weight:300 900;unicode-range:U+0000-00FF,U+2000-206F}
 @font-face{font-family:Chakra;src:url(@fontsource/chakra-petch/files/chakra-petch-latin-700-normal.woff2) format('woff2');font-weight:700}
-:root{--ink:#04070c;--hull:#0d1a24;--plate:#173040;--text:#e6f6f5;--dim:#9dbcc2;--charge:#c6ff3d;--enemy:#ff3d7f}
+:root{--ink:#0b0e11;--hull:#161b20;--plate:#2a3138;--text:#eef4f7;--dim:#a3b0b8;--charge:#39d0ff;--enemy:#ff5a24}
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
 [hidden]{display:none!important}
 html,body{margin:0;height:100%;background:var(--ink);color:var(--text);font:17px/1.5 Rubik,sans-serif;overscroll-behavior:none;-webkit-text-size-adjust:100%}
@@ -9,14 +9,14 @@ button{font:600 17px Rubik,sans-serif;color:inherit;border:0;background:none;tou
 button:focus-visible{outline:3px solid var(--text);outline-offset:3px}
 .screen{min-height:100dvh}
 #home{display:flex;flex-direction:column;max-width:520px;margin:auto}
-.titan{flex:1 1 200px;width:100%;min-height:200px;max-height:38dvh}
-.room{fill:none;stroke:#1d4252;stroke-width:2}
-.hull{fill:var(--hull);stroke:#2c5a6b;stroke-width:2}.plate{fill:var(--plate)}.fin{fill:var(--enemy)}
-.visor,.core{fill:var(--charge);filter:drop-shadow(0 0 14px var(--charge));animation:pulse 3s ease-in-out infinite}
-.coreline{fill:none;stroke:var(--charge);stroke-width:2;stroke-dasharray:22 8}
-@keyframes pulse{50%{opacity:.7}}
+#armory{position:relative;flex:1 1 220px;min-height:210px;max-height:42dvh;overflow:hidden;touch-action:pan-y;background:radial-gradient(ellipse 75% 58% at 50% 52%,#3b454d,#1a2026 55%,var(--ink) 100%)}
+#armory::after{content:"";position:absolute;inset:auto 8% 9%;height:1px;background:linear-gradient(90deg,transparent,#39d0ff99,transparent);box-shadow:0 0 26px 5px #39d0ff2e}
+#armory canvas,#hands,#hands canvas{position:absolute;inset:0;width:100%;height:100%}
+#picker{display:flex;gap:6px;padding:0 24px;margin-bottom:6px}
+#picker button{flex:1;min-height:48px;padding:4px;background:var(--hull);color:var(--dim);font-size:14px;line-height:1.15;border-bottom:3px solid var(--plate)}
+#picker [aria-pressed=true]{color:var(--text);background:var(--plate);border-color:var(--charge)}
 .home-body{position:relative;padding:20px 24px calc(20px + env(safe-area-inset-bottom));background:var(--ink)}
-h1{direction:ltr;text-align:right;margin:0 0 10px;font:700 clamp(44px,14vw,64px)/.88 Chakra,sans-serif;text-transform:uppercase}
+h1{letter-spacing:-.01em;direction:ltr;text-align:right;margin:0 0 10px;font:700 clamp(38px,12vw,56px)/.88 Chakra,sans-serif;text-transform:uppercase}
 h2{margin:0 0 8px;font-size:30px;line-height:1.15}
 .lead{margin:0 0 14px;font-size:18px}
 .rules{margin:0 0 18px;padding:0;list-style:none;color:var(--dim);font-size:15px}
@@ -27,12 +27,12 @@ h2{margin:0 0 8px;font-size:30px;line-height:1.15}
 #error{display:grid;align-items:center;max-width:520px;margin:auto}
 .second{min-height:52px;padding-inline:22px;background:var(--plate);clip-path:polygon(0 0,calc(100% - 12px) 0,100% 12px,100% 100%,12px 100%,0 calc(100% - 12px))}
 .field{display:block;color:var(--dim);font-size:14px}
-input{display:block;width:100%;height:52px;margin-top:4px;padding:0 14px;border:1px solid #2c5a6b;border-radius:0;background:var(--hull);color:var(--text);font:600 18px Rubik,sans-serif}
+input{display:block;width:100%;height:52px;margin-top:4px;padding:0 14px;border:1px solid #46525c;border-radius:0;background:var(--hull);color:var(--text);font:600 18px Rubik,sans-serif}
 input:focus{outline:2px solid var(--charge);outline-offset:0}
 #code{font:700 26px Chakra,sans-serif;letter-spacing:.2em;text-align:center;text-transform:uppercase}
 #joinForm{display:flex;align-items:end;gap:10px;margin:12px 0}#joinForm .field{flex:1;min-width:0}
 #home.invited #create{display:none}#home.invited #join{background:var(--charge);color:var(--ink)}
-#homeNote:not(:empty){color:#ff8db3;font-size:16px}
+#homeNote:not(:empty){color:#ff9a78;font-size:16px}
 #lobby{display:flex;flex-direction:column;align-items:center;max-width:520px;margin:auto;padding:calc(8px + env(safe-area-inset-top)) 24px calc(20px + env(safe-area-inset-bottom))}
 .lobby-top{align-self:stretch}.lobby-top button{min-height:44px;padding:0;color:var(--dim)}
 .code-label{margin:0;color:var(--dim)}
@@ -40,14 +40,14 @@ input:focus{outline:2px solid var(--charge);outline-offset:0}
 #qr{width:min(46vw,190px);padding:10px;background:#fff;margin-bottom:12px}#qr svg{display:block;width:100%}
 #players{align-self:stretch;margin:16px 0 10px;padding:0;list-style:none}
 #players li{display:flex;justify-content:space-between;align-items:center;min-height:52px;padding:0 14px;margin-bottom:6px;background:var(--hull);font-weight:600}
-#players li.empty{background:none;border:1px dashed #2c5a6b;color:var(--dim);font-weight:400}
+#players li.empty{background:none;border:1px dashed #46525c;color:var(--dim);font-weight:400}
 #players li.me{box-shadow:inset -5px 0 var(--charge)}#players li.foe{box-shadow:inset -5px 0 var(--enemy)}
 #players small{color:var(--dim);font-size:14px;font-weight:400}#players .rdy{color:var(--charge)}
 #lobby .rules{align-self:stretch}
 #game{position:fixed;inset:0;overflow:hidden;background:#000;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none;touch-action:none}
-#stage,#cam,#overlay,#weapon,#fire{position:absolute;inset:0;width:100%;height:100%}
+#stage,#cam,#overlay,#fire{position:absolute;inset:0;width:100%;height:100%}
 #cam{object-fit:cover}
-#overlay,#weapon,#reticle,#lock,#debug,#big,#link{pointer-events:none}
+#overlay,#hands,#reticle,#lock,#debug,#big,#link{pointer-events:none}
 #reticle{position:absolute;left:50%;top:50%;width:120px;height:120px;margin:-60px;fill:none;stroke:var(--text);stroke-width:3;filter:drop-shadow(0 0 3px #000);overflow:visible}
 #reticle circle{fill:var(--text);stroke:none}
 #reticle .ring{transition:transform .16s cubic-bezier(.2,1.6,.4,1)}
@@ -56,16 +56,27 @@ input:focus{outline:2px solid var(--charge);outline-offset:0}
 #lock{position:absolute;inset:calc(50% + 66px) 0 auto;margin:0;text-align:center;font-weight:700;text-shadow:0 0 5px #000,0 0 2px #000}
 #lock.hit{color:var(--charge);font-size:32px;line-height:1.1}
 .hud{position:absolute;inset:0 0 auto;display:flex;justify-content:space-between;align-items:start;padding:calc(8px + env(safe-area-inset-top)) 12px 8px;pointer-events:none}
-.hud button{pointer-events:auto;min-width:70px;min-height:44px;background:#04070ccc;font-size:15px}
-#score{display:flex;gap:4px}#score p{width:76px;margin:0;padding:4px 6px;background:#04070ccc;text-align:center}
+.hud button{pointer-events:auto;min-width:70px;min-height:44px;background:#0b0e11cc;font-size:15px}
+#score{display:flex;gap:4px}#score p{width:76px;margin:0;padding:4px 6px;background:#0b0e11cc;text-align:center}
 #score b{display:block;font:700 34px/1 Chakra,sans-serif}#score span{display:block;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;font-size:13px}
-.mine{box-shadow:inset 0 -3px var(--charge)}.mine b{color:var(--charge)}.theirs{box-shadow:inset 0 -3px var(--enemy)}.theirs b{color:#ff7ba7}
-#debug{position:absolute;left:12px;top:calc(84px + env(safe-area-inset-top));margin:0;padding:8px 10px;display:grid;grid-template-columns:auto auto;gap:2px 12px;background:#04070ccc;font:13px/1.35 ui-monospace,monospace}
+.mine{box-shadow:inset 0 -3px var(--charge)}.mine b{color:var(--charge)}.theirs{box-shadow:inset 0 -3px var(--enemy)}.theirs b{color:#ff8a61}
+#debug{position:absolute;left:12px;top:calc(84px + env(safe-area-inset-top));margin:0;padding:8px 10px;display:grid;grid-template-columns:auto auto;gap:2px 12px;background:#0b0e11cc;font:13px/1.35 ui-monospace,monospace}
 #debug dt{color:var(--dim)}#debug dd{margin:0}
 #link{position:absolute;inset:calc(86px + env(safe-area-inset-top)) 0 auto;width:max-content;margin:0 auto;padding:6px 14px;background:var(--enemy);color:var(--ink);font-weight:600}
+#swap{position:absolute;left:16px;bottom:calc(20px + env(safe-area-inset-bottom));display:grid;place-items:center;width:72px;height:60px;background:#0b0e11cc;border-bottom:3px solid var(--charge)}
+#swap svg{width:52px;fill:none;stroke:var(--text);stroke-width:2.4;stroke-linejoin:round}#swap:active{background:var(--plate)}
+#game:has(#check:not([hidden])) #swap,.nogun #swap,.nogun #picker{display:none}
+.banner{position:absolute;inset:25% 0 auto;padding:12px 0 14px;text-align:center;pointer-events:none;background:linear-gradient(90deg,transparent,#0b0e11e6 22%,#0b0e11e6 78%,transparent);animation:bar 1.9s cubic-bezier(.16,1,.3,1) both}
+.banner::before,.banner::after{content:"";position:absolute;inset-inline:0;height:2px;background:linear-gradient(90deg,transparent,var(--charge) 30%,#fff 50%,var(--charge) 70%,transparent);animation:line 1.9s cubic-bezier(.16,1,.3,1) both}
+.banner::before{top:0}.banner::after{bottom:0}
+.banner strong{display:block;font:900 58px/1 Rubik,sans-serif;color:#fff;text-shadow:0 0 28px var(--charge);animation:slam 1.9s cubic-bezier(.16,1,.3,1) both}
+.banner span{font-size:18px;color:#bdeaff}
+@keyframes bar{0%{opacity:0;clip-path:inset(48% 0)}14%{opacity:1;clip-path:inset(0)}84%{opacity:1;clip-path:inset(0)}to{opacity:0;clip-path:inset(48% 0)}}
+@keyframes line{0%{transform:scaleX(0)}28%,to{transform:scaleX(1)}}
+@keyframes slam{0%{transform:scale(1.9);letter-spacing:.2em;opacity:0}20%{transform:scale(1);letter-spacing:0;opacity:1}to{transform:scale(1.04)}}
 #big{position:absolute;inset:0;display:grid;place-content:center;padding-bottom:36vh;margin:0;font:700 120px/1 Chakra,Rubik,sans-serif;color:var(--text);text-shadow:0 0 30px var(--charge),0 0 4px #000}
 #big.hurt{font:900 48px/1 Rubik,sans-serif;text-shadow:0 0 22px var(--enemy),0 0 4px #000}
-#check{position:absolute;inset:auto 0 0;padding:16px 24px calc(20px + env(safe-area-inset-bottom));background:#04070ce0}
+#check{position:absolute;inset:auto 0 0;padding:16px 24px calc(20px + env(safe-area-inset-bottom));background:#0b0e11e0}
 #check h2{font-size:24px;margin:0 0 4px}#check p{margin:0 0 14px;color:var(--dim)}
-@media(max-height:640px){.titan{min-height:130px}}
-@media(prefers-reduced-motion:reduce){.visor,.core{animation:none}#reticle .ring{transition:none}}
+@media(max-height:680px){#armory{min-height:140px}}
+@media(prefers-reduced-motion:reduce){.banner strong,.banner::before,.banner::after{animation:none}#reticle .ring{transition:none}}

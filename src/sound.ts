@@ -1,9 +1,61 @@
-// All sounds are synthesised, so nothing has to download.
-let ctx: AudioContext | null = null;
-let out: AudioNode;
-let noise: AudioBuffer;
+import type { WeaponId } from './weapons/models';
+
+// Every sound is synthesised from layers, so nothing has to download.
+type Ctx = BaseAudioContext;
+let ctx: Ctx | null = null;
+let dry: AudioNode;
+let room: AudioNode;
+let noiseBuf: AudioBuffer;
+let crackleBuf: AudioBuffer;
+/** Extra start offset, used only when sounds are rendered offline for checking. */
+let shift = 0;
+export const setShift = (s: number) => (shift = s);
 
 export const soundState = () => ctx?.state ?? 'off';
+
+/** Builds the mix: saturation, compression and a short room echo. */
+export function attach(c: Ctx) {
+  ctx = c;
+  const comp = c.createDynamicsCompressor();
+  comp.threshold.value = -14;
+  comp.ratio.value = 5;
+  comp.attack.value = 0.002;
+  comp.release.value = 0.12;
+  const drive = c.createWaveShaper();
+  const curve = new Float32Array(1024);
+  for (let i = 0; i < 1024; i++) curve[i] = Math.tanh(((i / 511.5) - 1) * 1.7) / Math.tanh(1.7);
+  drive.curve = curve;
+  const out = c.createGain();
+  out.gain.value = 0.72;
+  drive.connect(comp).connect(out).connect(c.destination);
+  const mix = c.createGain();
+  mix.connect(drive);
+  dry = mix;
+
+  const rate = c.sampleRate;
+  const buffer = (seconds: number, fill: (i: number, n: number, ch: number) => number, channels = 1) => {
+    const b = c.createBuffer(channels, Math.floor(rate * seconds), rate);
+    for (let ch = 0; ch < channels; ch++) {
+      const d = b.getChannelData(ch);
+      for (let i = 0; i < d.length; i++) d[i] = fill(i, d.length, ch);
+    }
+    return b;
+  };
+  noiseBuf = buffer(2, () => Math.random() * 2 - 1);
+  let burst = 0;
+  crackleBuf = buffer(1.5, () => {
+    if (Math.random() < 0.0022) burst = 1;
+    burst *= 0.982;
+    return (Math.random() * 2 - 1) * burst;
+  });
+  const echo = c.createConvolver();
+  echo.buffer = buffer(1.3, (i, n) => (Math.random() * 2 - 1) * (1 - i / n) ** 3.4 * (i < rate * 0.012 ? 0 : 1), 2);
+  const send = c.createGain();
+  const wet = c.createGain();
+  wet.gain.value = 0.5;
+  send.connect(echo).connect(wet).connect(drive);
+  room = send;
+}
 
 /** Must run inside a tap: iPhone unlocks audio only there. */
 export function unlockSound() {
@@ -11,82 +63,176 @@ export function unlockSound() {
     // Lets game sound play even when the iPhone silent switch is on, where supported.
     const session = (navigator as { audioSession?: { type: string } }).audioSession;
     if (session) session.type = 'playback';
-    if (!ctx) {
-      ctx = new AudioContext();
-      const limiter = ctx.createDynamicsCompressor();
-      limiter.connect(ctx.destination);
-      out = limiter;
-      noise = ctx.createBuffer(1, ctx.sampleRate, ctx.sampleRate);
-      const d = noise.getChannelData(0);
-      for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
-    }
+    if (!ctx) attach(new AudioContext({ latencyHint: 'interactive' }));
     resumeSound();
   } catch (e) {
     console.warn('Sound unavailable', e);
   }
 }
 
-export const resumeSound = () => void ctx?.resume().catch(() => {});
+export const resumeSound = () => {
+  if (ctx && 'resume' in ctx) void (ctx as AudioContext).resume().catch(() => {});
+};
 
-function envelope(gain: number, seconds: number, delay: number) {
+interface Voice { gain: number; at?: number; attack?: number; echo?: number }
+
+function amp(v: Voice, seconds: number) {
+  const t = ctx!.currentTime + shift + (v.at ?? 0);
   const g = ctx!.createGain();
-  const t = ctx!.currentTime + delay;
-  g.gain.setValueAtTime(gain, t);
-  g.gain.exponentialRampToValueAtTime(0.001, t + seconds);
-  g.connect(out);
-  return { g, t };
+  g.gain.setValueAtTime(0.0001, t);
+  g.gain.exponentialRampToValueAtTime(v.gain, t + (v.attack ?? 0.002));
+  g.gain.exponentialRampToValueAtTime(0.0001, t + (v.attack ?? 0.002) + seconds);
+  g.connect(dry);
+  if (v.echo) {
+    const s = ctx!.createGain();
+    s.gain.value = v.echo;
+    g.connect(s).connect(room);
+  }
+  return { g, t, end: t + seconds + (v.attack ?? 0.002) + 0.02 };
 }
 
-function tone(from: number, to: number, seconds: number, type: OscillatorType, gain: number, delay = 0) {
-  if (ctx?.state !== 'running') return;
-  const { g, t } = envelope(gain, seconds, delay);
-  const o = ctx.createOscillator();
+const live = () => ctx && (ctx.state === 'running' || 'startRendering' in ctx);
+
+function osc(type: OscillatorType, from: number, to: number, seconds: number, v: Voice, fm?: { ratio: number; depth: number }) {
+  if (!live()) return;
+  const { g, t, end } = amp(v, seconds);
+  const o = ctx!.createOscillator();
   o.type = type;
   o.frequency.setValueAtTime(from, t);
-  o.frequency.exponentialRampToValueAtTime(to, t + seconds);
+  o.frequency.exponentialRampToValueAtTime(Math.max(18, to), t + seconds);
+  if (fm) {
+    const m = ctx!.createOscillator();
+    const d = ctx!.createGain();
+    m.frequency.setValueAtTime(from * fm.ratio, t);
+    m.frequency.exponentialRampToValueAtTime(Math.max(18, to * fm.ratio), t + seconds);
+    d.gain.setValueAtTime(from * fm.depth, t);
+    d.gain.exponentialRampToValueAtTime(1, t + seconds);
+    m.connect(d).connect(o.frequency);
+    m.start(t);
+    m.stop(end);
+  }
   o.connect(g);
   o.start(t);
-  o.stop(t + seconds);
+  o.stop(end);
 }
 
-function hiss(freq: number, to: number, seconds: number, gain: number, type: BiquadFilterType, delay = 0) {
-  if (ctx?.state !== 'running') return;
-  const { g, t } = envelope(gain, seconds, delay);
-  const n = ctx.createBufferSource();
-  const f = ctx.createBiquadFilter();
-  n.buffer = noise;
+function noise(type: BiquadFilterType, from: number, to: number, seconds: number, v: Voice, q = 0.9, source = noiseBuf) {
+  if (!live()) return;
+  const { g, t, end } = amp(v, seconds);
+  const n = ctx!.createBufferSource();
+  n.buffer = source;
+  n.loop = true;
+  const f = ctx!.createBiquadFilter();
   f.type = type;
-  f.Q.value = 1.2;
-  f.frequency.setValueAtTime(freq, t);
+  f.Q.value = q;
+  f.frequency.setValueAtTime(from, t);
   f.frequency.exponentialRampToValueAtTime(to, t + seconds);
   n.connect(f).connect(g);
-  n.start(t, Math.random() * 0.4);
-  n.stop(t + seconds);
+  n.start(t, Math.random());
+  n.stop(end);
 }
 
+/** Struck metal: partials that do not form a chord. */
+const metal = (base: number, seconds: number, v: Voice) =>
+  [1, 1.483, 1.932, 2.546, 3.391].forEach((r, i) => osc('sine', base * r, base * r * 0.996, seconds / (1 + i * 0.45), { ...v, gain: v.gain / (1 + i * 0.6) }));
+
+const clank = (at: number, pitch: number, gain: number) => {
+  noise('bandpass', 2600 * pitch, 1500 * pitch, 0.045, { gain: gain * 1.4, at, echo: 0.15 }, 1.6);
+  metal(620 * pitch, 0.09, { gain: gain * 0.4, at });
+  osc('sine', 190 * pitch, 80, 0.05, { gain, at });
+};
+
+const fire: Record<WeaponId, (d: number) => void> = {
+  // Tight and snappy.
+  pulse(d) {
+    noise('highpass', 5200, 2600, 0.028, { gain: 0.5 });
+    osc('sawtooth', 2300 * d, 150, 0.13, { gain: 0.26, echo: 0.3 }, { ratio: 1.51, depth: 1.3 });
+    osc('square', 940 * d, 95, 0.1, { gain: 0.13 });
+    osc('sine', 210, 44, 0.16, { gain: 0.8 });
+    noise('bandpass', 3400, 500, 0.24, { gain: 0.2, echo: 0.5 });
+    clank(0.085, 1.5, 0.07);
+  },
+  // Heavy, wet and round.
+  plasma(d) {
+    noise('lowpass', 2600, 130, 0.42, { gain: 0.62, echo: 0.5 }, 2.2);
+    osc('sine', 150 * d, 27, 0.55, { gain: 1 });
+    osc('sawtooth', 330 * d, 48, 0.36, { gain: 0.28, echo: 0.35 }, { ratio: 0.51, depth: 2.4 });
+    osc('triangle', 720 * d, 110, 0.3, { gain: 0.2, at: 0.015 }, { ratio: 0.07, depth: 0.5 });
+    clank(0.16, 0.7, 0.13);
+  },
+  // Supersonic crack, then ringing rails and stray current.
+  rail(d) {
+    noise('highpass', 1700, 5200, 0.05, { gain: 0.95, attack: 0.0008, echo: 0.7 });
+    osc('sawtooth', 3900 * d, 70, 0.1, { gain: 0.36 }, { ratio: 2.03, depth: 0.9 });
+    osc('sine', 250, 34, 0.32, { gain: 0.95 });
+    metal(1340 * d, 0.6, { gain: 0.1, echo: 0.6 });
+    noise('highpass', 2600, 1700, 0.4, { gain: 0.42, at: 0.05, echo: 0.3 }, 0.8, crackleBuf);
+    clank(0.12, 1, 0.1);
+  },
+};
+
 export const sfx = {
-  fire() {
-    tone(1700, 130, 0.17, 'sawtooth', 0.22);
-    tone(240, 50, 0.14, 'sine', 0.5);
-    hiss(5200, 700, 0.12, 0.3, 'bandpass');
+  fire: (id: WeaponId) => fire[id](0.95 + Math.random() * 0.1),
+  /** Quiet cue that the weapon has recharged. */
+  ready(id: WeaponId) {
+    if (id === 'pulse') return clank(0, 1.9, 0.045);
+    if (id === 'plasma') return osc('triangle', 170, 340, 0.13, { gain: 0.09, attack: 0.05 }, { ratio: 0.5, depth: 0.6 });
+    noise('highpass', 3000, 3600, 0.13, { gain: 0.12 }, 0.8, crackleBuf);
+    osc('sine', 1650, 2100, 0.1, { gain: 0.028, attack: 0.04 });
   },
-  /** Shield shatter; each hit in a streak rings higher. */
-  impact(streak: number) {
+  equip(id: WeaponId) {
+    const p = { pulse: 1.35, plasma: 0.65, rail: 1 }[id];
+    noise('bandpass', 500, 1500, 0.14, { gain: 0.12, attack: 0.07 });
+    clank(0.17, p, 0.2);
+    clank(0.29, p * 1.25, 0.24);
+    osc('sawtooth', 90 * p, 420 * p, 0.3, { gain: 0.05, at: 0.24, attack: 0.16, echo: 0.3 });
+  },
+  overheat() {
+    noise('bandpass', 5200, 2300, 0.95, { gain: 0.24, attack: 0.05, echo: 0.3 }, 0.6);
+    [0, 0.13, 0.26].forEach((at) => osc('square', 880, 860, 0.06, { gain: 0.055, at }));
+  },
+  /** Energy shield struck; each hit in a streak rings higher. */
+  impact(streak: number, id: WeaponId) {
     const k = 2 ** (Math.min(streak - 1, 7) / 12);
-    hiss(7000, 2400, 0.3, 0.4, 'highpass');
-    tone(150, 45, 0.22, 'sine', 0.7);
-    tone(880 * k, 880 * k, 0.1, 'square', 0.1, 0.04);
-    tone(1320 * k, 1320 * k, 0.22, 'square', 0.1, 0.11);
+    const heavy = id === 'plasma' ? 1.25 : 1;
+    // Hit confirmation: short, dry and always audible over the shot.
+    osc('square', 1900 * k, 1880 * k, 0.03, { gain: 0.16 });
+    osc('sine', 2850 * k, 2840 * k, 0.07, { gain: 0.2, at: 0.022 });
+    noise('highpass', 6500, 2700, 0.14, { gain: 0.3 * heavy });
+    metal(960 * k, 0.42, { gain: 0.11, echo: 0.5 });
+    osc('sine', 170, 42, 0.2, { gain: 0.65 * heavy });
+    osc('sawtooth', 640 * k, 170, 0.24, { gain: 0.08, echo: 0.4 }, { ratio: 3.02, depth: 0.7 });
   },
-  fizzle: () => hiss(1400, 300, 0.12, 0.12, 'bandpass'),
+  shieldBreak() {
+    noise('highpass', 900, 3200, 0.07, { gain: 1, attack: 0.0008, echo: 0.6 });
+    noise('lowpass', 1900, 70, 0.6, { gain: 0.8, echo: 0.5 }, 1.4);
+    osc('sine', 125, 24, 0.75, { gain: 1 });
+    osc('sawtooth', 300, 34, 0.36, { gain: 0.3 }, { ratio: 1.41, depth: 2 });
+    for (let i = 0; i < 13; i++) metal(1300 + Math.random() * 2900, 0.16 + Math.random() * 0.3, { gain: 0.035 + Math.random() * 0.04, at: 0.05 + Math.random() ** 1.6 * 0.75, echo: 0.5 });
+  },
+  eliminate() {
+    osc('sine', 105, 20, 1.5, { gain: 1, at: 0.04 });
+    noise('lowpass', 3200, 60, 1.3, { gain: 0.55, at: 0.04, echo: 0.8 }, 1.8);
+    // The figure breaks into data, rising away.
+    for (let i = 0; i < 16; i++) osc('square', 380 * 2 ** (((i * 5) % 24) / 12), 420 * 2 ** (((i * 5) % 24) / 12), 0.05, { gain: 0.045 * (1 - i / 18), at: 0.18 + i * 0.047, echo: 0.6 });
+    [196, 293.7, 392, 587.3].forEach((f) => osc('sawtooth', f, f * 1.004, 1.05, { gain: 0.055, at: 0.34, attack: 0.03, echo: 0.6 }));
+  },
+  miss: () => noise('bandpass', 1300, 260, 0.13, { gain: 0.14, echo: 0.3 }),
   hurt() {
-    tone(120, 32, 0.45, 'sine', 0.95);
-    tone(420, 60, 0.28, 'sawtooth', 0.28);
-    hiss(1800, 120, 0.35, 0.5, 'lowpass');
+    osc('sine', 135, 28, 0.5, { gain: 1 });
+    noise('lowpass', 2300, 110, 0.36, { gain: 0.65, echo: 0.3 }, 1.6);
+    osc('sawtooth', 430, 52, 0.3, { gain: 0.3 }, { ratio: 1.41, depth: 1.8 });
+    noise('highpass', 2000, 1400, 0.42, { gain: 0.4, at: 0.04 }, 0.8, crackleBuf);
+    // Ears ringing.
+    osc('sine', 3300, 3150, 0.7, { gain: 0.03, at: 0.08 });
   },
-  beep: () => tone(520, 520, 0.12, 'square', 0.14),
+  beep() {
+    osc('sine', 620, 610, 0.13, { gain: 0.26, echo: 0.4 });
+    osc('square', 1240, 1230, 0.05, { gain: 0.045 });
+  },
   go() {
-    [392, 587, 784].forEach((f) => tone(f, f * 1.01, 0.6, 'sawtooth', 0.1));
-    tone(90, 40, 0.5, 'sine', 0.7);
+    [146.8, 220, 293.7, 440].forEach((f) => osc('sawtooth', f, f * 1.006, 0.8, { gain: 0.09, attack: 0.008, echo: 0.6 }));
+    osc('sine', 120, 30, 0.7, { gain: 0.9 });
+    noise('bandpass', 700, 4200, 0.4, { gain: 0.16, echo: 0.6 });
   },
 };

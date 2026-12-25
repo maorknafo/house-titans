@@ -12,6 +12,7 @@
     "@fontsource-variable/noto-sans-hebrew": "^6.0.0",
     "@mediapipe/tasks-vision": "^1.5.0",
     "@supabase/realtime-js": "^2.121.0",
+    "jsqr": "^1.4.0",
     "three": "^0.188.0",
     "uqr": "^0.1.3"
   },

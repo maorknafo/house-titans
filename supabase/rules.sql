@@ -1,21 +1,24 @@
 -- The one place for game balance. Re-run this file after changing a number.
--- Times are in milliseconds. Titan health is chosen by the number of players in the room.
+-- Times are in milliseconds. "charge" is the extra damage of one charged hit, "lavaShare" the part of full health
+-- lava takes, never below "lavaFloor". Titan health is chosen by the number of players in the room.
 create or replace function game.rules() returns jsonb language sql immutable set search_path = '' as $$
   select '{
     "maxPlayers": 6,
     "huntFrom": 3,
     "goneMs": 25000,
     "shirtGap": 32,
+    "stations": { "firstMs": 15000, "everyMs": 30000, "openMs": 22000 },
+    "events": { "fromMs": 55000, "toMs": 115000, "blackoutMs": 25000, "lavaMs": 20000, "lavaShare": 0.2, "lavaFloor": 10 },
     "duel": {
       "roundMs": 180000, "countdownMs": 4000, "outMs": 5000, "safeMs": 2000,
-      "duelist": { "health": 100, "damage": 20, "cooldownMs": 500 }
+      "duelist": { "health": 100, "damage": 20, "cooldownMs": 500, "heal": 40, "charge": 20 }
     },
     "hunt": {
       "roundMs": 180000, "countdownMs": 10000, "outMs": 5000, "safeMs": 2000,
       "titanHealth": { "3": 400, "4": 540, "5": 660, "6": 760 },
-      "titan":  { "damage": 50, "cooldownMs": 1200 },
-      "hunter": { "health": 100, "damage": 20, "cooldownMs": 500 },
-      "minion": { "health": 60, "damage": 20, "cooldownMs": 800 }
+      "titan":  { "damage": 50, "cooldownMs": 1200, "heal": 60, "charge": 25 },
+      "hunter": { "health": 100, "damage": 20, "cooldownMs": 500, "heal": 40, "charge": 40 },
+      "minion": { "health": 60, "damage": 20, "cooldownMs": 800, "heal": 30, "charge": 20 }
     }
   }'::jsonb
 $$;

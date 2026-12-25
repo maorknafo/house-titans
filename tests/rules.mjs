@@ -9,7 +9,7 @@ if (!['localhost', '127.0.0.1'].includes(host)) throw new Error('Local databases
 const db = new pg.Client({ connectionString: process.env.DATABASE_URL });
 await db.connect();
 await db.query('set client_min_messages = warning; drop schema if exists game cascade; drop schema if exists realtime cascade; drop schema public cascade; create schema public; grant usage on schema public to public');
-for (const f of ['tests/stub.sql', 'supabase/migrations/001_rooms.sql', 'supabase/rules.sql', 'supabase/migrations/002_match.sql', 'supabase/migrations/003_hunt.sql']) await db.query(await readFile(f, 'utf8'));
+for (const f of ['tests/stub.sql', 'supabase/migrations/001_rooms.sql', 'supabase/rules.sql', 'supabase/migrations/002_match.sql', 'supabase/migrations/003_hunt.sql', 'supabase/migrations/004_stations.sql']) await db.query(await readFile(f, 'utf8'));
 
 const call = async (fn, ...args) => {
   await db.query('begin; set local role anon');
@@ -54,6 +54,21 @@ const hunt = async (n) => {
   return { all, titan, hunters: all.filter((s) => s !== titan), state };
 };
 const down = async (by, target) => { let r; for (let i = 0; i < 60 && !r?.out; i++) r = await fire(by, target); return r; };
+
+const scan = (s, n) => call('scan_station', ...seat(s), n);
+/** A running duel in a house with stations. A given plan replaces the random one; a given event starts after 30 s. */
+const house = async (beacons = null, event = null, rooms = ['living', 'kitchen', 'hall']) => {
+  await db.query('delete from game.rooms');
+  const a = await call('create_room', 'A');
+  await call('set_stations', ...seat(a), rooms);
+  const b = await call('join_room', a.state.code, 'B');
+  rival.set(a, b).set(b, a);
+  await call('set_ready', ...seat(a), true);
+  await call('set_ready', ...seat(b), true);
+  if (beacons) await db.query('update game.rooms set beacons = $1, event = $2, event_at = 30000', [JSON.stringify(beacons), event]);
+  await pass(4000);
+  return { a, b, state: await sync(a) };
+};
 
 const tests = {
   async 'no shots during the countdown'() {
@@ -233,6 +248,92 @@ const tests = {
     await pass(200000);
     const d = await call('join_room', all[0].state.code, 'D');
     assert.deepEqual([d.state.phase, d.state.players.length], ['lobby', 4]);
+  },
+  async 'stations: one open at a time, never twice in a row, none during lava'() {
+    let lava = 0;
+    for (let i = 0; i < 40; i++) {
+      const { state } = await house();
+      const b = state.beacons;
+      assert.ok(b.length >= 3, `${b.length} stations`);
+      b.forEach((x, k) => {
+        assert.ok(x.station >= 1 && x.station <= 3);
+        assert.ok(x.closesIn <= state.endsIn + 50);
+        if (k) assert.ok(x.opensIn > b[k - 1].closesIn && x.station !== b[k - 1].station);
+        if (state.event.kind === 'lava') assert.ok(x.closesIn < state.event.startsIn || x.opensIn > state.event.endsIn);
+      });
+      assert.ok(state.event.startsIn > 50000 && state.event.endsIn < 145000);
+      lava += Number(state.event.kind === 'lava');
+    }
+    assert.ok(lava > 5 && lava < 35, `lava ${lava} of 40`);
+  },
+  async 'the first to scan an open station gets it'() {
+    const { a, b, state } = await house([{ station: 2, prize: 'charge', at: 5000, until: 20000, by: null }]);
+    assert.equal(state.phase, 'live');
+    assert.equal((await scan(a, 2)).reason, 'closed');
+    await pass(6000);
+    assert.equal((await scan(a, 1)).reason, 'closed');
+    const r = await scan(a, 2);
+    assert.deepEqual([r.ok, r.prize, get(r.state, a).charged, r.state.beacons[0].by], [true, 'charge', true, a.player]);
+    assert.equal((await scan(b, 2)).reason, 'closed');
+    assert.equal((await scan(b, 9)).reason, 'no_station');
+  },
+  async 'a charge strengthens one hit and survives a miss'() {
+    const { a, b } = await house([{ station: 1, prize: 'charge', at: 0, until: 20000, by: null }]);
+    await scan(a, 1);
+    await fire(a, null);
+    assert.equal(get((await fire(a)).state, b).health, 60);
+    assert.equal(get((await fire(a)).state, b).health, 40);
+  },
+  async 'health is topped up to full, and becomes a charge when already full'() {
+    const heal = (at) => ({ station: 1, prize: 'health', at, until: at + 9000, by: null });
+    const { a, b } = await house([heal(0), { ...heal(10000), station: 2 }]);
+    await fire(b);
+    assert.equal(get((await scan(a, 1)).state, a).health, 100);
+    await pass(9000);
+    const r = await scan(b, 2);
+    assert.deepEqual([r.prize, get(r.state, b).health], ['charge', 100]);
+  },
+  async 'nobody scans while out'() {
+    const { a, b } = await house([{ station: 1, prize: 'health', at: 0, until: 60000, by: null }]);
+    await down(a, b);
+    assert.equal((await scan(b, 1)).reason, 'out');
+  },
+  async 'lava spares whoever reached another room, and hurts once'() {
+    const { a, b } = await house([], 'lava');
+    await scan(a, 1);
+    await scan(b, 2);
+    await pass(31000);
+    assert.equal((await scan(a, 1)).reason, 'same_room');
+    const r = await scan(a, 3);
+    assert.deepEqual([r.prize, get(r.state, a).grounded], ['ground', true]);
+    assert.equal((await scan(a, 2)).reason, 'grounded');
+    await pass(20000);
+    for (let i = 0; i < 2; i++) {
+      const s = await sync(a);
+      assert.deepEqual([get(s, a).health, get(s, b).health], [100, 80]);
+    }
+  },
+  async 'lava never eliminates'() {
+    const { a, b, state } = await house([], 'lava');
+    await db.query('update game.players set health = 5 where id = $1', [b.player]);
+    await db.query('update game.players set health = 15 where id = $1', [a.player]);
+    await pass(51000);
+    const s = await sync(a);
+    assert.deepEqual([get(s, a).health, get(s, b).health, s.phase, state.code === s.code], [10, 5, 'live', true]);
+  },
+  async 'without stations there is only a blackout'() {
+    for (let i = 0; i < 12; i++) {
+      const { state } = await house(null, null, []);
+      assert.deepEqual([state.event.kind, state.beacons.length], ['blackout', 0]);
+    }
+  },
+  async 'stations are checked and locked during a round'() {
+    const { a } = await house();
+    await assert.rejects(call('set_stations', ...seat(a), ['hall', 'kitchen']), /playing/);
+    await pass(200000);
+    await assert.rejects(call('set_stations', ...seat(a), ['stairs', 'kitchen']), /bad_stations/);
+    await assert.rejects(call('set_stations', ...seat(a), ['hall']), /bad_stations/);
+    assert.deepEqual((await call('set_stations', ...seat(a), ['hall', 'kitchen'])).stations, ['hall', 'kitchen']);
   },
   async 'phones cannot reach tables, secrets or helpers'() {
     const [a, b] = await match();

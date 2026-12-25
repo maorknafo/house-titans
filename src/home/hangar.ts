@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { prefs } from '../prefs';
 import { clamp, smooth, Spring } from '../spring';
 import { Kit, studio } from '../weapons/kit';
 import { Titan } from './titan';
@@ -283,7 +284,7 @@ export class Hangar {
     const full = this.length === INTRO_S;
     const open = full ? at(0.04, 0.5) : 1;
     // Lamps strike like old fluorescent tubes.
-    const strike = (a: number) => (t < a ? 0 : t < a + 0.09 ? (Math.sin(t * 900) > 0.1 ? 0.8 : 0.1) : 1);
+    const strike = (a: number) => (t < a ? 0 : t < a + 0.09 ? prefs.lessFlash ? (t - a) / 0.09 : Math.sin(t * 900) > 0.1 ? 0.8 : 0.1 : 1);
     const lamp = full ? strike(0.42) : at(0, 0.6);
     const lamp2 = full ? strike(0.52) : at(0, 0.6);
     const power = full ? at(0.6, 0.8) : at(0.2, 0.9);
@@ -330,7 +331,7 @@ export class Hangar {
       this.welder.position.y = 1.5 + Math.random() * 1.3;
     }
     this.weld = Math.max(0, this.weld - dt);
-    this.welder.intensity = this.weld ? 8 + Math.random() * 26 : 0;
+    this.welder.intensity = this.weld && !prefs.lessFlash ? 8 + Math.random() * 26 : 0;
     let spawn = this.weld ? 3 : 0;
     this.sparks.forEach((k, i) => {
       if (k.life <= 0 && spawn-- > 0) {

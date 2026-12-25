@@ -1,4 +1,5 @@
 // Browser capabilities: camera, motion, vibration, wake lock.
+import { prefs } from './prefs';
 import { unlockSound } from './sound';
 
 type Permissioned = { requestPermission?: () => Promise<'granted' | 'denied'> };
@@ -64,4 +65,4 @@ export function allowSleep() {
 }
 
 /** Vibration is a bonus: iPhone browsers do not support it. */
-export const buzz = (pattern: number[]) => void navigator.vibrate?.(pattern);
+export const buzz = (pattern: number[]) => void (prefs.vibrate && navigator.vibrate?.(pattern));

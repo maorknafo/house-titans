@@ -262,6 +262,19 @@ export const sfx = {
     osc('sine', 620, 610, 0.13, { gain: 0.26, echo: 0.4 });
     osc('square', 1240, 1230, 0.05, { gain: 0.045 });
   },
+  /** Back in the fight. */
+  back() {
+    osc('sine', 180, 720, 0.4, { gain: 0.3, echo: 0.4 });
+    noise('bandpass', 600, 3600, 0.35, { gain: 0.16, echo: 0.4 });
+  },
+  over(kind: 'win' | 'lose' | 'draw') {
+    const notes = kind === 'win' ? [196, 246.9, 293.7, 392, 587.3] : kind === 'lose' ? [220, 207.7, 174.6, 130.8] : [196, 220, 196];
+    osc('sine', 110, 28, 1.1, { gain: 0.9, echo: 0.4 });
+    notes.forEach((f, i) => {
+      osc('sawtooth', f, f * 1.004, 0.9, { gain: 0.1, at: 0.12 + i * 0.13, attack: 0.01, echo: 0.6 });
+      osc('sawtooth', f / 2, f / 2, 0.9, { gain: 0.07, at: 0.12 + i * 0.13, attack: 0.01, echo: 0.5 });
+    });
+  },
   go() {
     [146.8, 220, 293.7, 440].forEach((f) => osc('sawtooth', f, f * 1.006, 0.8, { gain: 0.09, attack: 0.008, echo: 0.6 }));
     osc('sine', 120, 30, 0.7, { gain: 0.9 });

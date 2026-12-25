@@ -1,8 +1,17 @@
 import type { Engine } from './engine';
-import { type Box, screenRegion, toVideo } from './geometry';
+import { type Box, type Rect, screenRegion, toVideo } from './geometry';
 
 const INPUT_WIDTH = 384;
 const WORKER_START_MS = 45_000;
+/** Width of the tiny copy used for reading shirt colours. */
+const LOOK_WIDTH = 128;
+
+/** People in screen pixels, with a tiny in-memory copy of the same frame. */
+export interface Seen { people: Box[]; look: ImageData | null; region: Rect }
+export const onLook = (b: Box, { region, look }: Seen): Box => {
+  const k = (look?.width ?? 0) / region.w;
+  return { x: (b.x - region.x) * k, y: (b.y - region.y) * k, w: b.w * k, h: b.h * k, score: b.score };
+};
 type Reply = { ready?: string; id?: number; boxes?: Box[]; ms?: number; error?: string };
 
 /** On-device person detection. Frames live in memory for one detection; nothing is stored or sent. */
@@ -14,6 +23,8 @@ export class PersonDetector {
   private loading: Promise<void> | null = null;
   private readonly canvas = document.createElement('canvas');
   private readonly ctx = this.canvas.getContext('2d', { alpha: false })!;
+  private readonly tiny = document.createElement('canvas');
+  private readonly tinyCtx = this.tiny.getContext('2d', { alpha: false, willReadFrequently: true })!;
   private readonly waiting = new Map<number, { resolve: (b: Box[]) => void; reject: (e: Error) => void }>();
   private nextId = 1;
 
@@ -71,9 +82,9 @@ export class PersonDetector {
   }
 
   /** Captures the current video frame immediately and resolves with the people in it, in screen pixels. */
-  async detect(video: HTMLVideoElement, vw: number, vh: number): Promise<Box[]> {
-    if (video.readyState < 2 || !video.videoWidth) return [];
+  async detect(video: HTMLVideoElement, vw: number, vh: number): Promise<Seen> {
     const region = screenRegion(vw, vh);
+    if (video.readyState < 2 || !video.videoWidth) return { people: [], look: null, region };
     const src = toVideo(region, vw, vh, video.videoWidth, video.videoHeight);
     const height = Math.round((INPUT_WIDTH * region.h) / region.w);
     if (this.canvas.width !== INPUT_WIDTH || this.canvas.height !== height) {
@@ -81,6 +92,13 @@ export class PersonDetector {
       this.canvas.height = height;
     }
     this.ctx.drawImage(video, src.x, src.y, src.w, src.h, 0, 0, INPUT_WIDTH, height);
+    const lookH = Math.round((LOOK_WIDTH * region.h) / region.w);
+    if (this.tiny.width !== LOOK_WIDTH || this.tiny.height !== lookH) {
+      this.tiny.width = LOOK_WIDTH;
+      this.tiny.height = lookH;
+    }
+    this.tinyCtx.drawImage(this.canvas, 0, 0, LOOK_WIDTH, lookH);
+    const look = this.tinyCtx.getImageData(0, 0, LOOK_WIDTH, lookH);
     let boxes: Box[];
     if (this.worker) {
       const frame = await createImageBitmap(this.canvas);
@@ -95,6 +113,7 @@ export class PersonDetector {
       this.lastMs = performance.now() - t0;
     }
     const k = region.w / INPUT_WIDTH;
-    return boxes.map((b) => ({ x: region.x + b.x * k, y: region.y + b.y * k, w: b.w * k, h: b.h * k, score: b.score }));
+    const people = boxes.map((b) => ({ x: region.x + b.x * k, y: region.y + b.y * k, w: b.w * k, h: b.h * k, score: b.score }));
+    return { people, look, region };
   }
 }

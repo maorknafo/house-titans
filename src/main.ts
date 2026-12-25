@@ -1,19 +1,23 @@
 import './style.css';
 import { renderSVG } from 'uqr';
 import { allowSleep, buzz, closeCamera, keepAwake, openCamera, status, unlockFromTap } from './device';
-import { PersonDetector } from './detector';
+import { onLook, PersonDetector, type Seen } from './detector';
 import { Effects } from './fx';
-import { type Box, targetAt } from './geometry';
-import { type HitEvent, NetError, Room, type RoomState } from './net';
+import { type Box, under } from './geometry';
+import { banner } from './banner';
+import { type Clocks, clocks, renderHud, renderResults, tickHud } from './hud';
+import { type HitEvent, NetError, type Player, Room, type RoomState } from './net';
 import type { Hangar } from './home/hangar';
 import { firstLang, type Key, lang, setLang, t } from './i18n';
 import { logo } from './logo';
+import { css, judge, learn, settle, type Tone, type Verdict } from './shirt';
 import { resumeSound, setMuted, sfx, soundState, unlockSound } from './sound';
+import { type Pref, prefs, setPref } from './prefs';
 import type { WeaponId } from './weapons/models';
 import { Rig, WEAPONS } from './weapons/rig';
 
 const $ = <T extends Element = HTMLElement>(id: string) => document.getElementById(id) as unknown as T;
-const screens = ['home', 'lobby', 'game', 'error'].map((id) => $(id));
+const screens = ['home', 'lobby', 'perms', 'game', 'error'].map((id) => $(id));
 const video = $<HTMLVideoElement>('cam');
 const nameInput = $<HTMLInputElement>('name');
 const codeInput = $<HTMLInputElement>('code');
@@ -26,8 +30,6 @@ const COOLDOWN_MS = 560;
 const MIN_GAP_MS = 30;
 const MESSAGE_MS = 750;
 const STREAK_MS = 3500;
-/** Shown on a hit. The match rule itself belongs to the server. */
-const DAMAGE = 20;
 const SLOW_FRAME_S = 0.027;
 const calm = matchMedia('(prefers-reduced-motion: reduce)');
 
@@ -36,8 +38,20 @@ const room = new Room();
 const fx = new Effects($<HTMLCanvasElement>('overlay'), video);
 let rig: Rig | null = null;
 
-/** check: camera test and waiting. count: server countdown. live: shots count. */
-let mode: 'off' | 'check' | 'count' | 'live' = 'off';
+/** check: camera test and waiting. count: server countdown. live: shots count. over: results, camera work paused. */
+let mode: 'off' | 'check' | 'count' | 'live' | 'over' = 'off';
+let clock: Clocks | null = null;
+/** The finished round, kept on screen even if the rival leaves. */
+let result: { s: RoomState; me: Player; foe: Player } | null = null;
+let lastSecond = 0;
+let askedOver = 0;
+let wasOut = false;
+let looping = false;
+let cameraAllowed = false;
+/** The rival's shirt, learned before the match. Without it nothing counts as a hit. */
+let rival: { id: string; shirt: Tone } | null = null;
+let learning: Tone[] | null = null;
+let lockNote = '';
 let state: RoomState | null = null;
 let busy = false;
 let detectTimer = 0;
@@ -99,7 +113,10 @@ function openLobby() {
   closeHangar();
   document.querySelectorAll('dialog').forEach((d) => d.close());
   show('lobby');
+  $('load').textContent = '';
   $('roomCode').textContent = state!.code;
+  // Asked now, because iPhone needs the permission requests to start inside the tap itself.
+  navigator.permissions?.query({ name: 'camera' as PermissionName }).then((p) => (cameraAllowed ||= p.state === 'granted'), () => {});
   $('qr').innerHTML = renderSVG(inviteUrl(), { border: 0 });
   preload();
 }
@@ -135,15 +152,16 @@ function renderPlayers() {
 room.onState = (s) => {
   const had = foe();
   state = s;
+  clock = clocks(s, me(), foe());
   renderPlayers();
-  renderScore();
+  renderHud(s, me(), foe());
   if (mode === 'off') return;
   if (s.phase === 'live') {
-    if (mode === 'check') startCountdown(s.startsIn ?? 0);
-  } else if (mode !== 'check') {
-    startCheck();
-  }
-  if (had && !foe()) say(t('foeLeft'), '', 2500);
+    if (mode === 'check' || mode === 'over' || (mode === 'live' && (s.startsIn ?? 0) > 500)) startCountdown(s.startsIn ?? 0);
+  } else if (s.phase === 'over') finish();
+  else if (mode === 'over') showResults();
+  else if (mode !== 'check') startCheck();
+  if (had && !foe() && mode !== 'over') say(t('foeLeft'), '', 2500);
   renderCheck();
 };
 room.onHit = (h) => onHit(h);
@@ -177,33 +195,32 @@ function fail(e: unknown) {
 async function begin() {
   if (busy || !state) return;
   busy = true;
-  $<HTMLButtonElement>('start').disabled = true;
+  $<HTMLButtonElement>('start').disabled = $<HTMLButtonElement>('allow').disabled = true;
   // Keep first: iPhone requires these requests inside the tap itself.
   const unlocked = unlockFromTap();
-  const note = $('load');
+  const note = $('perms').hidden ? $('load') : $('permNote');
   try {
     await unlocked;
     note.textContent = t('openCam');
     await openCamera(video);
+    cameraAllowed = true;
     note.textContent = t('loadLast');
     await detector.load();
     if (!state) return stopCamera();
-    session++;
     show('game');
     rig?.mount($('hands'), 'hand');
     if (rig) sfx.equip(rig.id);
     startCheck();
     resize();
     void keepAwake();
-    void detectLoop(session);
-    lastFrame = performance.now();
-    requestAnimationFrame(frame);
+    startLoops();
     if (state.phase === 'live') startCountdown(state.startsIn ?? 0);
+    else if (state.phase === 'over') finish();
   } catch (e) {
     fail(e);
   } finally {
     busy = false;
-    $<HTMLButtonElement>('start').disabled = false;
+    $<HTMLButtonElement>('start').disabled = $<HTMLButtonElement>('allow').disabled = false;
     note.textContent = '';
   }
 }
@@ -211,6 +228,9 @@ async function begin() {
 function stopCamera() {
   session++;
   mode = 'off';
+  result = null;
+  $('results').hidden = true;
+  $('game').classList.remove('out', 'safe', 'low');
   clearTimeout(detectTimer);
   clearTimeout(countTimer);
   boxes = [];
@@ -220,8 +240,17 @@ function stopCamera() {
   allowSleep();
 }
 
+/** Starts drawing and detection. Results pause both, which saves battery. */
+function startLoops() {
+  void detectLoop(++session);
+  if (looping) return;
+  looping = true;
+  lastFrame = performance.now();
+  requestAnimationFrame(frame);
+}
+
 async function detectLoop(id: number) {
-  if (id !== session || document.hidden) return;
+  if (id !== session || document.hidden || mode === 'over') return;
   try {
     const found = await detector.detect(video, innerWidth, innerHeight);
     if (id !== session) return;
@@ -234,14 +263,65 @@ async function detectLoop(id: number) {
   detectTimer = window.setTimeout(() => void detectLoop(id), MIN_GAP_MS);
 }
 
-function applyBoxes(found: Box[]) {
-  boxes = found;
+// ---------- Who is under the crosshair ----------
+
+const LOOKS = 4;
+const LOCK_STORE = 'house-titans-lock';
+
+/** Null when nobody is there. Everyone under the crosshair must be the rival, or the answer is not "rival". */
+function aim(seen: Seen): { box: Box; who: Verdict } | null {
+  const there = under(seen.people, innerWidth / 2, innerHeight / 2);
+  if (!there.length) return null;
+  const box = there.reduce((m, b) => (b.score > m.score ? b : m));
+  if (!seen.look || !rival || rival.id !== foe()?.id) return { box, who: 'unclear' };
+  const all = there.map((b) => judge(seen.look!, onLook(b, seen), rival!.shirt));
+  return { box, who: all.every((w) => w === 'rival') ? 'rival' : all.includes('rival') ? 'unclear' : all.includes('other') ? 'other' : 'unclear' };
+}
+
+function setLock(shirt: Tone | null) {
+  const id = foe()?.id;
+  rival = shirt && id ? { id, shirt } : null;
+  try {
+    sessionStorage.setItem(LOCK_STORE, JSON.stringify(rival));
+  } catch { /* storage unavailable */ }
+}
+try {
+  // Survives an accidental reload. It holds a colour, never a picture.
+  rival = JSON.parse(sessionStorage.getItem(LOCK_STORE) ?? 'null');
+} catch { /* storage unavailable */ }
+
+/** Collects a few looks at the shirt while the player holds the aim. */
+function study(seen: Seen) {
+  if (!learning) return;
+  const target = under(seen.people, innerWidth / 2, innerHeight / 2);
+  const p = onLook({ x: innerWidth / 2, y: innerHeight / 2, w: 0, h: 0, score: 0 }, seen);
+  const look = seen.look && target.length === 1 ? learn(seen.look, onLook(target[0], seen), p.x, p.y) : null;
+  if (look) learning.push(look);
+  if (look && learning.length < LOOKS) return;
+  const shirt = look ? settle(learning) : null;
+  learning = null;
+  lockNote = shirt ? '' : t('lockFail');
+  setLock(shirt);
+  if (shirt) {
+    sfx.equip('rail');
+    buzz([40]);
+  } else sfx.miss();
+  renderCheck();
+}
+
+function applyBoxes(seen: Seen) {
+  boxes = seen.people;
+  study(seen);
   const now = performance.now();
   rate = rate * 0.8 + (1000 / Math.max(1, now - lastDetect)) * 0.2;
   lastDetect = now;
-  const target = targetAt(boxes, innerWidth / 2, innerHeight / 2);
-  fx.track(target);
-  $('reticle').classList.toggle('on', !!target);
+  const at = aim(seen);
+  // While choosing a rival, any person lights the crosshair.
+  const lit = !!at && (at.who === 'rival' || !locked());
+  fx.track(lit ? at.box : null);
+  $('reticle').classList.toggle('on', lit);
+  $('reticle').classList.toggle('no', !!at && !lit);
+  if (mode === 'check') $<HTMLButtonElement>('lockOn').disabled = !at || !foe() || !!learning;
   if (now > messageUntil) {
     lock.className = '';
     lock.textContent = '';
@@ -250,10 +330,11 @@ function applyBoxes(found: Box[]) {
 }
 
 function frame(now: number) {
-  if (mode === 'off') return;
+  if (mode === 'off' || mode === 'over') return void (looping = false);
   const dt = Math.min(0.05, (now - lastFrame) / 1000);
   lastFrame = now;
-  rig?.frame(now, dt, mode === 'live' || mode === 'count');
+  watchClock(now);
+  rig?.frame(now, dt, !isOut() && (mode === 'live' || mode === 'count'));
   fx.frame(dt, rig);
   watchSpeed(dt);
   requestAnimationFrame(frame);
@@ -272,8 +353,63 @@ function watchSpeed(dt: number) {
 
 // ---------- Match flow ----------
 
+const locked = () => !!rival && rival.id === foe()?.id;
+const isOut = () => mode === 'live' && !!clock && performance.now() < clock.meOut;
+
+/** Follows the server clock: warnings, coming back, and asking for the result when time is up. */
+function watchClock(now: number) {
+  if (!clock || !state) return;
+  const left = tickHud(clock, state, mode === 'live');
+  if (mode !== 'live') return;
+  if (wasOut && !isOut()) {
+    sfx.back();
+    buzz([60]);
+  }
+  wasOut = isOut();
+  if (left !== lastSecond) {
+    if (left === 60 && lastSecond === 61) {
+      say(t('lastMinute'), '', 1500);
+      sfx.beep();
+    }
+    if (left <= 10 && left > 0) sfx.beep();
+    lastSecond = left;
+  }
+  if (left === 0 && now - askedOver > 700) {
+    askedOver = now;
+    void room.sync();
+  }
+}
+
+/** The server declared the round over. */
+function finish() {
+  const [m, f] = [me(), foe()];
+  if (m && f) result = { s: state!, me: m, foe: f };
+  if (mode !== 'over') {
+    mode = 'over';
+    clearTimeout(countTimer);
+    fx.clear();
+    big.textContent = lock.textContent = '';
+    $('game').querySelector('.banner')?.remove();
+    const w = state!.winner;
+    sfx.over(w === null ? 'draw' : w === room.me ? 'win' : 'lose');
+    buzz([80, 60, 160]);
+  }
+  showResults();
+}
+
+function showResults() {
+  if (!result) return startCheck();
+  $('results').hidden = false;
+  $('check').hidden = true;
+  $('game').classList.remove('out', 'safe', 'low');
+  renderResults(result.s, result.me, result.foe, !!foe(), !!me()?.ready, !!foe()?.ready);
+}
+
 function startCheck() {
+  const paused = mode === 'over';
   mode = 'check';
+  $('results').hidden = true;
+  if (paused) startLoops();
   clearTimeout(countTimer);
   big.textContent = '';
   streak = 0;
@@ -285,20 +421,33 @@ function renderCheck() {
   if (mode !== 'check') return;
   const mine = !!me()?.ready;
   const other = foe();
-  $('checkTitle').textContent = mine ? (other ? t('waitFor', other.name) : t('waitJoin')) : t('camCheck');
-  $('checkText').textContent = mine ? t('bothReady') : t('aimFriend');
-  $('ready').textContent = mine ? t('notReady') : t('imReady');
+  const on = locked();
+  const name = other?.name ?? '';
+  $('checkTitle').textContent = !other ? t('waitJoin') : mine ? t('waitFor', name) : on ? t('lockedOn', name) : t('lockTitle', name);
+  $('checkText').textContent = !other ? '' : mine ? t('bothReady') : on ? t('aimFriend', name) : learning ? t('lockHold') : lockNote || t('lockText', name);
+  $('chip').hidden = !on;
+  if (on) $('chip').style.background = css(rival!.shirt);
+  $('lockOn').hidden = on;
+  $('ready').hidden = !on;
+  $('relock').hidden = !on || mine;
+  $('ready').textContent = t(mine ? 'notReady' : 'imReady');
 }
 
 function startCountdown(ms: number) {
+  const paused = mode === 'over';
   mode = 'count';
+  clearTimeout(countTimer);
+  $('results').hidden = true;
+  result = null;
+  streak = lastSecond = 0;
+  wasOut = false;
+  if (paused) startLoops();
   renderCheck();
   const end = performance.now() + ms;
   const tick = () => {
     const left = Math.ceil((end - performance.now()) / 1000);
     if (left <= 0) {
       mode = 'live';
-      renderScore();
       if (ms > 0) {
         sfx.go();
         buzz([120]);
@@ -326,12 +475,12 @@ function note(text: string, hit = false) {
   lock.className = hit ? 'hit' : '';
   lock.textContent = text;
   messageUntil = performance.now() + MESSAGE_MS;
-  if (hit && !calm.matches) lock.animate([{ transform: 'scale(1.6)' }, { transform: 'scale(1)' }], { duration: 160, easing: 'ease-out' });
+  if (hit && !prefs.lessShake) lock.animate([{ transform: 'scale(1.6)' }, { transform: 'scale(1)' }], { duration: 160, easing: 'ease-out' });
 }
 
 async function shoot() {
   const now = performance.now();
-  if (mode !== 'live' || now - lastShot < COOLDOWN_MS) return;
+  if (mode !== 'live' || isOut() || now - lastShot < COOLDOWN_MS) return;
   lastShot = now;
   const id = session;
   // The frame is captured at the tap, so the shot is judged on what was under the crosshair then.
@@ -340,20 +489,27 @@ async function shoot() {
   const kind = rig?.id ?? 'pulse';
   sfx.fire(kind);
   fx.fire(kind, rig?.muzzle() ?? { x: innerWidth * 0.75, y: innerHeight });
-  if (!calm.matches) $('stage').animate([{ transform: 'none' }, { transform: 'translateY(5px) scale(1.012)' }, { transform: 'none' }], 110);
-  let target: Box | null;
+  if (!prefs.lessShake) $('stage').animate([{ transform: 'none' }, { transform: 'translateY(5px) scale(1.012)' }, { transform: 'none' }], 110);
+  let at: ReturnType<typeof aim>;
   try {
     // Effects never delay this: the hit is decided and sent as soon as detection answers.
-    target = targetAt(await seen, innerWidth / 2, innerHeight / 2);
+    at = aim(await seen);
   } catch (e) {
     if (id === session) fail(e);
     return;
   }
   if (id !== session) return;
-  if (target) {
+  const target = at?.who === 'rival' ? at.box : null;
+  // A shielded or absent rival gives no hit feedback; the server has the final word.
+  const guard = clock && now < clock.foeOut ? 'foeOut' : clock && now < clock.foeSafe ? 'foeSafe' : null;
+  if (target && guard) {
+    fx.miss();
+    sfx.miss();
+    note(t(guard));
+  } else if (target) {
     streak = now - streakAt < STREAK_MS ? streak + 1 : 1;
     streakAt = now;
-    fx.impact(target, DAMAGE, kind);
+    fx.impact(target, state!.rules.damage, kind);
     sfx.impact(streak, kind);
     buzz([25, 30, 55]);
     note(streak > 1 ? t('streak', streak) : t('hit'), true);
@@ -361,12 +517,18 @@ async function shoot() {
     streak = 0;
     fx.miss();
     sfx.miss();
-    note(t('miss'));
+    note(t(!at ? 'miss' : !locked() ? 'noLock' : at.who === 'other' ? 'other' : 'unclear'));
   }
   try {
     const r = await room.shoot(!!target);
-    if (target && !r.ok && id === session) note(t('notCounted'));
-    setHits(room.me, r.hits);
+    if (id !== session) return;
+    if (r.out) {
+      const name = foe()?.name ?? '';
+      fx.eliminate();
+      sfx.eliminate();
+      buzz([60, 40, 200]);
+      banner($('game'), t('elim'), t('elimText', name));
+    } else if (target && !guard && !r.ok) note(t('notCounted'));
   } catch (e) {
     if (id !== session) return;
     if (target) note(t('noLink'));
@@ -375,34 +537,19 @@ async function shoot() {
 }
 
 function onHit(h: HitEvent) {
-  setHits(h.by, h.hits);
   if (h.target !== room.me || mode !== 'live') return;
   streak = 0;
   fx.hurt();
   sfx.hurt();
   buzz([90, 40, 140]);
-  say(t('hurt'), 'hurt', 650);
-  if (calm.matches) return;
+  if (!h.out) say(t('hurt'), 'hurt', 650);
+  else sfx.shieldBreak();
+  if (prefs.lessShake) return;
   const jolt = [[-14, 8], [12, -9], [-9, -6], [6, 5], [-3, 2], [0, 0]].map(([x, y], i) => ({
     transform: `translate(${x}px,${y}px) rotate(${x / 9}deg) scale(1.05)`,
     filter: i < 3 ? 'contrast(1.35) saturate(1.5) sepia(.35) brightness(1.15)' : 'none',
   }));
   $('stage').animate([...jolt, { transform: 'none', filter: 'none' }], { duration: 380, easing: 'ease-out' });
-}
-
-/** Counts only grow within a match; a new match arrives as a full state. */
-function setHits(id: string, hits: number) {
-  const p = state?.players.find((x) => x.id === id);
-  if (!p || hits <= p.hits) return;
-  p.hits = hits;
-  renderScore();
-}
-
-function renderScore() {
-  $('hits').textContent = String(me()?.hits ?? 0);
-  $('foeHits').textContent = String(foe()?.hits ?? 0);
-  $('myName').textContent = me()?.name ?? '';
-  $('foeName').textContent = foe()?.name ?? '';
 }
 
 function renderDebug() {
@@ -457,13 +604,19 @@ try {
   document.body.classList.add('nogun');
 }
 
+function nameWeapon(id: WeaponId) {
+  $('weaponTitle').textContent = t(id);
+  $('weaponLine').textContent = t(`${id}Line`);
+}
+
 function pick(id: WeaponId) {
   if (!rig) return;
   rig.select(id, performance.now());
   if (mode !== 'off' || $<HTMLDialogElement>('weaponSheet').open) sfx.equip(id);
   document.querySelectorAll<HTMLButtonElement>('#picker button').forEach((b) => b.setAttribute('aria-pressed', String(b.value === id)));
   $('swap').innerHTML = `<svg viewBox="0 0 52 34"><path d="${ICONS[id]}"/></svg>`;
-  $('weapon').querySelector('path')!.setAttribute('d', ICONS[id]);
+  nameWeapon(id);
+  for (const e of ['weapon', 'lobbyWeapon']) $(e).querySelector('path')!.setAttribute('d', ICONS[id]);
   try {
     localStorage.setItem('house-titans-weapon', id);
   } catch { /* storage unavailable */ }
@@ -521,7 +674,7 @@ function spinArmory() {
   armoryLoop = requestAnimationFrame(spin);
 }
 
-function openSheet(id: 'joinSheet' | 'weaponSheet') {
+function openSheet(id: 'joinSheet' | 'weaponSheet' | 'settingsSheet' | 'installSheet') {
   sfx.slide();
   setNote('');
   $<HTMLDialogElement>(id).showModal();
@@ -529,6 +682,7 @@ function openSheet(id: 'joinSheet' | 'weaponSheet') {
     joinName.value = nameInput.value;
     return codeInput.focus();
   }
+  if (id !== 'weaponSheet') return;
   hangar?.pause();
   rig?.mount($('armory'), 'inspect');
   resize();
@@ -536,7 +690,7 @@ function openSheet(id: 'joinSheet' | 'weaponSheet') {
 }
 document.querySelectorAll<HTMLDialogElement>('dialog').forEach((d) => {
   d.addEventListener('close', () => {
-    if (!$('home').hidden) hangar?.play(false);
+    if (!$('home').hidden && d.id === 'weaponSheet') hangar?.play(false);
   });
   // A tap on the darkened area closes the sheet.
   d.addEventListener('click', (e) => (e.target === d || (e.target as Element).classList.contains('shut')) && d.close());
@@ -545,7 +699,7 @@ document.querySelectorAll<HTMLDialogElement>('dialog').forEach((d) => {
 const joinName = $<HTMLInputElement>('joinName');
 joinName.addEventListener('input', () => (nameInput.value = joinName.value));
 $('openJoin').addEventListener('click', () => openSheet('joinSheet'));
-$('weapon').addEventListener('click', () => openSheet('weaponSheet'));
+for (const id of ['weapon', 'lobbyWeapon']) $(id).addEventListener('click', () => openSheet('weaponSheet'));
 $('take').addEventListener('click', () => $<HTMLDialogElement>('weaponSheet').close());
 $('skip').addEventListener('click', () => {
   hangar?.skip();
@@ -560,32 +714,92 @@ $('scene').addEventListener('click', () => {
   buzz([40]);
 });
 
-let mutedNow = false;
-function mute(m: boolean) {
-  mutedNow = m;
-  setMuted(m);
-  $('mute').classList.toggle('off', m);
-  $('mute').setAttribute('aria-label', t(m ? 'unmute' : 'mute'));
-  try {
-    localStorage.setItem('house-titans-muted', m ? '1' : '');
-  } catch { /* storage unavailable */ }
+// ---------- Settings ----------
+
+function applyPrefs() {
+  setMuted(!prefs.sound);
+  $('debug').hidden = !prefs.stats;
+  document.body.classList.toggle('calm', prefs.lessShake);
 }
-$('mute').addEventListener('click', () => mute(!mutedNow));
+document.querySelectorAll<HTMLInputElement>('[data-pref]').forEach((box) => {
+  const key = box.dataset.pref as Pref;
+  box.checked = prefs[key];
+  if (key === 'vibrate' && !('vibrate' in navigator)) box.closest('label')!.hidden = true;
+  box.addEventListener('change', () => {
+    setPref(key, box.checked);
+    applyPrefs();
+    sfx.tap();
+    if (key === 'vibrate') buzz([40]);
+  });
+});
+document.querySelectorAll('.openSettings').forEach((b) => b.addEventListener('click', () => {
+  $('quit').hidden = !state;
+  openSheet('settingsSheet');
+}));
+$('quit').addEventListener('click', () => {
+  $<HTMLDialogElement>('settingsSheet').close();
+  leave();
+});
+
+// ---------- Install guide ----------
+
+type InstallPrompt = Event & { prompt(): Promise<void> };
+let installer: InstallPrompt | null = null;
+let phone: 'ios' | 'and' = /iPhone|iPad|Macintosh/.test(navigator.userAgent) ? 'ios' : 'and';
+if (matchMedia('(display-mode: standalone)').matches || (navigator as { standalone?: boolean }).standalone) document.body.classList.add('installed');
+function renderInstall() {
+  document.querySelectorAll<HTMLButtonElement>('.tabs button').forEach((b) => b.setAttribute('aria-pressed', String(b.value === phone)));
+  $('steps').replaceChildren(...[1, 2, 3, 4].map((n) => {
+    const li = document.createElement('li');
+    li.textContent = t(`${phone}${n}` as Key);
+    return li;
+  }));
+  $('installNow').hidden = !installer || phone !== 'and';
+}
+window.addEventListener('beforeinstallprompt', (e) => {
+  e.preventDefault();
+  installer = e as InstallPrompt;
+  renderInstall();
+});
+window.addEventListener('appinstalled', () => document.body.classList.add('installed'));
+document.querySelectorAll<HTMLButtonElement>('.tabs button').forEach((b) => b.addEventListener('click', () => {
+  phone = b.value as 'ios' | 'and';
+  renderInstall();
+}));
+$('openInstall').addEventListener('click', () => openSheet('installSheet'));
+$('settingsInstall').addEventListener('click', () => {
+  $<HTMLDialogElement>('settingsSheet').close();
+  openSheet('installSheet');
+});
+$('installNow').addEventListener('click', () => {
+  // The browser lets each prompt be used once.
+  void installer?.prompt();
+  installer = null;
+  renderInstall();
+});
 
 function language(next: 'he' | 'en') {
   setLang(next);
   $('lang').textContent = next === 'he' ? 'EN' : 'עב';
-  mute(mutedNow);
-  document.querySelectorAll<HTMLButtonElement>('#picker button').forEach((b) => (b.textContent = t(b.value as WeaponId)));
+  document.querySelectorAll<HTMLButtonElement>('#langRow button').forEach((b) => b.setAttribute('aria-pressed', String(b.value === next)));
+  renderInstall();
+  if (rig) nameWeapon(rig.target);
+  if (state) {
+    renderPlayers();
+    renderCheck();
+    if (mode === 'over') showResults();
+  }
+  document.querySelectorAll<HTMLButtonElement>('#picker button').forEach((b) => (b.lastElementChild!.textContent = t(b.value as WeaponId)));
 }
 $('lang').addEventListener('click', () => language(lang() === 'he' ? 'en' : 'he'));
+document.querySelectorAll<HTMLButtonElement>('#langRow button').forEach((b) => b.addEventListener('click', () => language(b.value as 'he' | 'en')));
 
 // Every button clicks; the big plates land heavier.
 document.addEventListener('click', (e) => {
   const b = (e.target as Element).closest('button');
-  if (!b || mode === 'live') return;
+  if (!b || (mode === 'live' && !b.closest('dialog'))) return;
   unlockSound();
-  if (b.id === 'play' || b.id === 'join' || b.id === 'start') sfx.launch();
+  if (['play', 'join', 'start', 'allow', 'rematch'].includes(b.id)) sfx.launch();
   else sfx.tap();
 }, true);
 
@@ -593,6 +807,7 @@ $('picker').append(
   ...WEAPONS.map((id) => {
     const b = document.createElement('button');
     b.value = id;
+    b.innerHTML = `<svg viewBox="0 0 52 34" aria-hidden="true"><path d="${ICONS[id]}"/></svg><span></span>`;
     b.addEventListener('click', () => pick(id));
     return b;
   }),
@@ -620,8 +835,29 @@ $('joinForm').addEventListener('submit', (e) => {
   void enter(() => room.join(code, playerName()));
 });
 $('leave').addEventListener('click', leave);
-$('exit').addEventListener('click', leave);
-$('start').addEventListener('click', () => void begin());
+$('toHome').addEventListener('click', leave);
+$('start').addEventListener('click', () => {
+  if (cameraAllowed) return void begin();
+  $('permNote').textContent = '';
+  show('perms');
+});
+$('allow').addEventListener('click', () => void begin());
+$('permBack').addEventListener('click', openLobby);
+$('rematch').addEventListener('click', async () => {
+  if (!foe()) {
+    stopCamera();
+    return openLobby();
+  }
+  const btn = $<HTMLButtonElement>('rematch');
+  btn.disabled = true;
+  try {
+    await room.ready(!me()?.ready);
+  } catch (e) {
+    $('rematchNote').textContent = netText(e);
+  } finally {
+    btn.disabled = false;
+  }
+});
 $('retry').addEventListener('click', () => (state ? openLobby() : goHome()));
 $('invite').addEventListener('click', async () => {
   const url = inviteUrl();
@@ -631,6 +867,16 @@ $('invite').addEventListener('click', async () => {
     $('invite').textContent = t('copied');
     setTimeout(() => ($('invite').textContent = t('invite')), 1800);
   } catch { /* the player closed the share sheet */ }
+});
+$('lockOn').addEventListener('click', () => {
+  learning = [];
+  lockNote = '';
+  $<HTMLButtonElement>('lockOn').disabled = true;
+  renderCheck();
+});
+$('relock').addEventListener('click', () => {
+  setLock(null);
+  renderCheck();
 });
 $('ready').addEventListener('click', async () => {
   const btn = $<HTMLButtonElement>('ready');
@@ -643,7 +889,6 @@ $('ready').addEventListener('click', async () => {
     btn.disabled = false;
   }
 });
-$('debugBtn').addEventListener('click', () => $('debug').toggleAttribute('hidden'));
 $('fire').addEventListener('pointerdown', (e) => {
   e.preventDefault();
   resumeSound();
@@ -663,7 +908,7 @@ document.addEventListener('visibilitychange', async () => {
     const track = (video.srcObject as MediaStream | null)?.getVideoTracks()[0];
     if (track?.readyState === 'live') await video.play();
     else await openCamera(video);
-    if (id !== session) return;
+    if (id !== session || mode === 'over') return;
     resumeSound();
     void keepAwake();
     void detectLoop(id);
@@ -689,9 +934,7 @@ try {
 } catch { /* storage unavailable */ }
 pick(WEAPONS.find((w) => w === saved) ?? 'pulse');
 $('logo').innerHTML = logo(['HOUSE', 'TITANS'], 'House Titans');
-try {
-  mutedNow = localStorage.getItem('house-titans-muted') === '1';
-} catch { /* storage unavailable */ }
+applyPrefs();
 language(firstLang());
 applyInvite();
 void openHangar();

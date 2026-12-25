@@ -1,3 +1,4 @@
+import { prefs } from './prefs';
 import { type Box, type Rect, toVideo } from './geometry';
 import { clamp, Spring } from './spring';
 import type { Point, Rig } from './weapons/rig';
@@ -416,7 +417,7 @@ export class Effects {
       const k = (1 - t) ** 2;
       const big = f.kind === 'plasma' ? 1.5 : f.kind === 'rail' ? 1.15 : 1;
       // Layers: wide bloom, coloured body, white core, star streaks, pressure ring.
-      this.light(this.glow.wash, m.x, m.y, 170 * big, k * 0.9);
+      if (!prefs.lessFlash) this.light(this.glow.wash, m.x, m.y, 170 * big, k * 0.9);
       this.light(this.glow.cyan, m.x, m.y, (44 + 34 * t) * big, k * 1.2);
       this.light(this.glow.cyan, m.x, m.y, 20 * big, k * 2);
       const spikes = f.kind === 'pulse' ? 5 : f.kind === 'plasma' ? 8 : 2;
@@ -554,7 +555,7 @@ export class Effects {
   private drawWash(dt: number) {
     this.wash.age += dt;
     const t = this.wash.age / 0.3;
-    if (t >= 1 || this.lost > 0.5) return;
+    if (t >= 1 || this.lost > 0.5 || prefs.lessFlash) return;
     const b = this.box;
     const k = (1 - t) ** 2;
     this.light(this.wash.color === FOE ? this.glow.washFoe : this.glow.wash, b.x.x, b.y.x, b.w.x * 0.72, k, clamp(b.h.x / b.w.x, 0.6, 2.4));
@@ -807,7 +808,7 @@ export class Effects {
     const t = this.hurtAge / 0.65;
     if (t >= 1) return;
     const { g, w, h } = this;
-    const k = (1 - t) ** 1.3;
+    const k = (1 - t) ** 1.3 * (prefs.lessFlash ? 0.45 : 1);
     const r = Math.hypot(w, h) / 2;
     const v = g.createRadialGradient(w / 2, h / 2, r * (0.34 + t * 0.4), w / 2, h / 2, r);
     v.addColorStop(0, rgba(FOE, 0));
@@ -817,6 +818,7 @@ export class Effects {
     g.fillStyle = v;
     g.fillRect(0, 0, w, h);
     g.globalCompositeOperation = 'lighter';
+    if (prefs.lessFlash) return void (g.globalCompositeOperation = 'source-over');
     // Own shield flaring at the screen edges.
     for (let i = 0; i < 44; i++) {
       const a = (i / 44) * TAU;

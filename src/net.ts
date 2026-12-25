@@ -5,10 +5,19 @@ const KEY = import.meta.env.VITE_SUPABASE_KEY as string;
 const STORE = 'house-titans-seat';
 const SYNC_MS = 9000;
 
-export interface Player { id: string; slot: number; name: string; ready: boolean; hits: number; online: boolean }
-export interface RoomState { code: string; phase: 'lobby' | 'live'; startsIn: number | null; at: number; players: Player[] }
-export interface HitEvent { by: string; target: string; hits: number }
-export interface ShotResult { ok: boolean; hit?: boolean; hits: number; reason?: string }
+export interface Player {
+  id: string; slot: number; name: string; ready: boolean; online: boolean;
+  hits: number; elims: number; shots: number; health: number;
+  /** Milliseconds until this player returns, and until protection ends. */
+  outIn: number; safeIn: number;
+}
+export interface Rules { health: number; damage: number; cooldownMs: number; outMs: number; safeMs: number; roundMs: number }
+export interface RoomState {
+  code: string; phase: 'lobby' | 'live' | 'over'; startsIn: number | null; endsIn: number | null; at: number;
+  rules: Rules; winner: string | null; players: Player[];
+}
+export interface HitEvent { by: string; target: string; out: boolean; hits: number; state: RoomState }
+export interface ShotResult { ok: boolean; hit?: boolean; out?: boolean; hits: number; reason?: string; state?: RoomState }
 interface Seat { player: string; secret: string; topic: string }
 
 /** `code` is a server rule such as "full", or "network" when the server was not reached. */
@@ -91,7 +100,10 @@ export class Room {
     this.client
       .channel(seat.topic, { config: { private: true } })
       .on('broadcast', { event: 'state' }, ({ payload }) => this.accept(payload as RoomState))
-      .on('broadcast', { event: 'hit' }, ({ payload }) => this.onHit(payload as HitEvent))
+      .on('broadcast', { event: 'hit' }, ({ payload }) => {
+        this.accept((payload as HitEvent).state);
+        this.onHit(payload as HitEvent);
+      })
       .subscribe((status, err) => {
         this.onLink(status === 'SUBSCRIBED');
         // Catch up on anything missed while joining or reconnecting.
@@ -131,8 +143,10 @@ export class Room {
     this.accept(await rpc<RoomState>('set_ready', { ...this.auth(), p_ready: on }));
   }
 
-  shoot(hit: boolean) {
-    return rpc<ShotResult>('shoot', { ...this.auth(), p_hit: hit });
+  async shoot(hit: boolean) {
+    const r = await rpc<ShotResult>('shoot', { ...this.auth(), p_hit: hit });
+    if (r.state) this.accept(r.state);
+    return r;
   }
 
   leave() {

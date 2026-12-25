@@ -22,8 +22,9 @@
   <button id="skip" data-t="skip" hidden></button>
   <div class="home-ui">
     <header class="tools">
+      <button class="openSettings" data-label="settings"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h9M19 7h1M4 17h1M11 17h9"/><circle cx="16" cy="7" r="3"/><circle cx="8" cy="17" r="3"/></svg></button>
+      <button id="openInstall" data-label="install"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 3H7a1 1 0 0 0-1 1v16a1 1 0 0 0 1 1h10a1 1 0 0 0 1-1v-7M18 3v7M15 7.500l3 3 3-3"/></svg></button>
       <button id="lang" data-label="langSwitch"></button>
-      <button id="mute"><svg viewBox="0 0 24 24"><path d="M4 9v6h4l5 4V5L8 9z"/><path class="wave" d="M16 9a4 4 0 0 1 0 6M18.5 6.5a8 8 0 0 1 0 11"/><path class="cut" d="M16 9.5l5 5M21 9.5l-5 5"/></svg></button>
     </header>
     <h1 id="logo" dir="ltr"></h1>
     <div class="tag">
@@ -51,27 +52,59 @@
 
 <dialog id="weaponSheet" class="sheet" aria-labelledby="weaponTitle">
   <button class="shut" data-label="close"></button>
-  <h2 id="weaponTitle" data-t="weaponTitle"></h2>
+  <h2 id="weaponTitle"></h2>
+  <p id="weaponLine"></p>
   <div id="armory" aria-hidden="true"></div>
-  <div id="picker" role="group" data-label="weaponTitle"></div>
-  <p data-t="weaponHint"></p>
+  <div id="picker" role="group" data-label="weapon"></div>
+  <p class="fine" data-t="weaponHint"></p>
   <button id="take" class="plate" data-t="take"></button>
 </dialog>
 
-<main id="lobby" class="screen" hidden>
-  <header class="lobby-top"><button id="leave" data-t="leave"></button></header>
-  <p class="code-label" data-t="roomCode"></p>
-  <p id="roomCode" dir="ltr"></p>
-  <div id="qr" role="img" data-label="qr"></div>
+<dialog id="settingsSheet" class="sheet" aria-labelledby="settingsTitle">
+  <button class="shut" data-label="close"></button>
+  <h2 id="settingsTitle" data-t="settings"></h2>
+  <label class="row"><span data-t="sound"></span><input type="checkbox" role="switch" data-pref="sound"></label>
+  <label class="row"><span data-t="vibrate"></span><input type="checkbox" role="switch" data-pref="vibrate"></label>
+  <label class="row"><span data-t="lessFlash"></span><input type="checkbox" role="switch" data-pref="lessFlash"></label>
+  <label class="row"><span data-t="lessShake"></span><input type="checkbox" role="switch" data-pref="lessShake"></label>
+  <label class="row"><span data-t="statsPref"></span><input type="checkbox" role="switch" data-pref="stats"></label>
+  <div class="row" id="langRow"><span data-t="language"></span><button value="he" lang="he">עברית</button><button value="en" lang="en">English</button></div>
+  <button id="settingsInstall" class="second" data-t="install"></button>
+  <button id="quit" class="second warn" data-t="quit"></button>
+</dialog>
+
+<dialog id="installSheet" class="sheet" aria-labelledby="installTitle">
+  <button class="shut" data-label="close"></button>
+  <h2 id="installTitle" data-t="install"></h2>
+  <p data-t="installHint"></p>
+  <div class="tabs"><button value="ios" data-t="iphone"></button><button value="and" data-t="android"></button></div>
+  <ol id="steps"></ol>
+  <button id="installNow" class="plate" data-t="installNow" hidden></button>
+</dialog>
+
+<main id="lobby" class="screen bay" hidden>
+  <header class="tools"><button id="leave" data-t="leave"></button><button class="openSettings" data-label="settings"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h9M19 7h1M4 17h1M11 17h9"/><circle cx="16" cy="7" r="3"/><circle cx="8" cy="17" r="3"/></svg></button></header>
+  <div class="house">
+    <div id="qr" role="img" data-label="qr"></div>
+    <p id="roomCode" dir="ltr" data-label="roomCode"></p>
+  </div>
   <button id="invite" class="second" data-t="invite"></button>
   <ol id="players"></ol>
-  <ul class="rules">
-    <li data-t="rule1"></li>
-    <li data-t="rule2"></li>
-    <li data-t="rule3"></li>
+  <p class="goal" data-t="goal"></p>
+  <ul class="rules"><li data-t="rule1"></li><li data-t="rule2"></li></ul>
+  <footer><p id="load" class="note" role="status"></p>
+    <div class="go"><button id="lobbyWeapon" class="second" data-label="weapon"><svg viewBox="0 0 52 34" aria-hidden="true"><path/></svg></button><button id="start" class="plate" data-t="start"></button></div>
+  </footer>
+</main>
+
+<main id="perms" class="screen bay" hidden>
+  <h2 data-t="permTitle"></h2>
+  <ul class="asks">
+    <li><svg viewBox="0 0 24 24"><path d="M3 7h4l2-3h6l2 3h4v13H3z"/><circle cx="12" cy="13" r="4"/></svg><div><b data-t="permCam"></b><p data-t="permCamWhy"></p></div></li>
+    <li><svg viewBox="0 0 24 24"><path d="M8 4h8v16H8zM4 8v8M20 8v8M1.500 10.500v3M22.500 10.500v3"/></svg><div><b data-t="permMotion"></b><p data-t="permMotionWhy"></p></div></li>
+    <li><svg viewBox="0 0 24 24"><path d="M4 9v6h4l5 4V5L8 9zM16 9a4 4 0 0 1 0 6M18.500 6.500a8 8 0 0 1 0 11"/></svg><div><b data-t="permSound"></b><p data-t="permSoundWhy"></p></div></li>
   </ul>
-  <button id="start" class="primary" data-t="start"></button>
-  <p id="load" class="note" role="status"></p>
+  <footer><p id="permNote" class="note" role="status"></p><button id="allow" class="plate" data-t="allow"></button><button id="permBack" class="quiet" data-t="back"></button></footer>
 </main>
 
 <main id="game" class="screen" hidden>
@@ -86,24 +119,37 @@
   </svg>
   <p id="lock" role="status"></p>
   <div id="fire" data-label="fire" role="button"></div>
+  <div id="edge" aria-hidden="true"></div>
   <header class="hud">
-    <button id="exit" data-t="leave"></button>
-    <div id="score"><p class="mine"><b id="hits">0</b><span id="myName"></span></p><p class="theirs"><b id="foeHits">0</b><span id="foeName"></span></p></div>
-    <button id="debugBtn" data-t="data"></button>
+    <button class="openSettings" data-label="settings"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h9M19 7h1M4 17h1M11 17h9"/><circle cx="16" cy="7" r="3"/><circle cx="8" cy="17" r="3"/></svg></button>
+    <div id="score" role="group" data-label="score">
+      <p class="mine"><b id="mine">0</b><span id="myName"></span></p>
+      <p id="clock" dir="ltr">3:00</p>
+      <p class="theirs"><b id="theirs">0</b><span id="foeName"></span><span id="foeBar" class="bar"></span></p>
+    </div>
   </header>
+  <div id="vitals"><p id="safeNote"></p><b id="myHealth">100</b><span id="myBar" class="bar"></span></div>
+  <section id="outBox" aria-live="assertive"><h2 data-t="outTitle"></h2><p data-t="outText"></p><b id="outLeft"></b></section>
   <dl id="debug" dir="ltr" hidden></dl>
   <p id="link" role="status" hidden data-t="reconnecting"></p>
   <button id="swap" data-label="swap"></button>
   <p id="big" aria-live="assertive"></p>
   <section id="check">
-    <h2 id="checkTitle"></h2>
+    <h2><i id="chip" hidden></i><span id="checkTitle"></span></h2>
     <p id="checkText"></p>
-    <button id="ready" class="primary" data-t="imReady"></button>
+    <button id="lockOn" class="plate" data-t="lockBtn"></button>
+    <button id="ready" class="plate" data-t="imReady"></button>
+    <button id="relock" class="quiet" data-t="relock"></button>
+  </section>
+  <section id="results" hidden>
+    <div class="house"><p id="verdict"></p><p id="final"></p></div>
+    <table id="stats"></table>
+    <footer><p id="rematchNote" class="note" role="status"></p><button id="rematch" class="plate"></button><button id="toHome" class="quiet" data-t="leave"></button></footer>
   </section>
 </main>
 
-<main id="error" class="screen" hidden>
-  <div class="home-body"><h2 id="errTitle"></h2><p id="errText" class="lead"></p><button id="retry" class="primary" data-t="back"></button><p id="errCode" class="note" dir="ltr"></p></div>
+<main id="error" class="screen bay" hidden>
+  <div class="home-body"><h2 id="errTitle"></h2><p id="errText" class="lead"></p><button id="retry" class="plate" data-t="back"></button><p id="errCode" class="note" dir="ltr"></p></div>
 </main>
 <script type="module" src="/src/main.ts"></script>
 </body>

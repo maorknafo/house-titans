@@ -4,7 +4,8 @@ export interface Rect { x: number; y: number; w: number; h: number }
 /** Detection region height relative to its width: keeps the 320x320 model input well used on tall screens. */
 const REGION_ASPECT = 1.35;
 /** Boxes include empty background beside the body, so the outer edges do not count as a hit. */
-const SIDE_INSET = 0.08;
+const SIDE_INSET = 0.2;
+const TOP_INSET = 0.03;
 
 /** Region around the crosshair that is analysed, in screen pixels. */
 export function screenRegion(vw: number, vh: number): Rect {
@@ -19,12 +20,9 @@ export function toVideo(r: Rect, vw: number, vh: number, videoW: number, videoH:
   return { x: (r.x + (videoW * s - vw) / 2) / s, y: (r.y + (videoH * s - vh) / 2) / s, w: r.w / s, h: r.h / s };
 }
 
-/** Most confident person under the point, or null. */
-export function targetAt(boxes: Box[], x: number, y: number): Box | null {
-  let best: Box | null = null;
-  for (const b of boxes) {
-    const pad = b.w * SIDE_INSET;
-    if (x >= b.x + pad && x <= b.x + b.w - pad && y >= b.y && y <= b.y + b.h && (!best || b.score > best.score)) best = b;
-  }
-  return best;
-}
+/** Everyone under the point. */
+export const under = (boxes: Box[], x: number, y: number) =>
+  boxes.filter((b) => {
+    const [dx, dy] = [b.w * SIDE_INSET, b.h * TOP_INSET];
+    return x >= b.x + dx && x <= b.x + b.w - dx && y >= b.y + dy && y <= b.y + b.h - dy;
+  });

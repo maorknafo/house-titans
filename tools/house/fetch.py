@@ -17,7 +17,8 @@ def model(n):
 def material(n):
     f = files(n)
     for k in ('Diffuse', 'nor_gl', 'Rough'): get(f[k]['1k']['jpg']['url'], f'x/{n}/{k}.jpg')
-models = sorted(set(re.findall(r"item\('(\w+)'", plan)))
+known = json.load(u.urlopen(u.Request('https://api.polyhaven.com/assets?type=models', headers=AGENT), timeout=30))
+models = sorted(set(re.findall(r"'(\w+)['#]", plan)) & set(known))
 materials = sorted(set(re.findall(r"'\w+': \('([a-z]\w+)', [\d.]+, ", plan)))
 with ThreadPoolExecutor(8) as p: list(p.map(model, models)); list(p.map(material, materials))
 get(files('suburban_garden')['hdri']['4k']['hdr']['url'], 'sky.hdr')

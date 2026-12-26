@@ -1,5 +1,5 @@
 """Builds one room, previews it or bakes its light. Usage: python build.py <work folder> <room> look|check|bake|pano ... (see README, "The house")"""
-import json, math, os, sys, time
+import json, math, os, re, sys, time
 W, ROOM, STAGE = os.path.abspath(sys.argv[1]), sys.argv[2], sys.argv[3]
 OUT = f'{W}/rooms/{ROOM}'; os.makedirs(OUT, exist_ok=True)
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -11,6 +11,7 @@ import art, parts, rooms
 for o in list(bpy.data.objects): bpy.data.objects.remove(o)
 scene = bpy.context.scene
 if not os.path.exists(W + '/art.png'): art.make(W)
+if not os.path.exists(W + '/arcade.png'): art.arcade(W)
 
 def image(path, data=False):
     i = bpy.data.images.load(path, check_existing=True)
@@ -48,6 +49,12 @@ def material(name, tex, size, tint, rough, metal):
             q = n.new('ShaderNodeNormalMap'); q.uv_map = 'UVMap'; q.inputs['Strength'].default_value = .8; l.new(g.outputs[0], q.inputs['Color']); l.new(q.outputs[0], b.inputs['Normal'])
     if name == 'lamp':
         b.inputs['Emission Color'].default_value = (1, .78, .52, 1); b.inputs['Emission Strength'].default_value = 9; m.cycles.emission_sampling = 'NONE'
+    if name.startswith('neon') or name == 'arcade':
+        # Shines by itself; the points of light next to it light the room.
+        b.inputs['Emission Color'].default_value = (*tint, 1); m.cycles.emission_sampling = 'NONE'
+        if tex: l.new(mix.outputs[0], b.inputs['Emission Color'])
+        b.inputs['Emission Strength'].default_value = 1; b.inputs['Base Color'].default_value = (.02, .02, .02, 1)
+        for q in list(b.inputs['Base Color'].links): l.remove(q)
     if name == 'linen':
         # Sun glows through the curtains.
         t = n.new('ShaderNodeBsdfTranslucent'); t.inputs[0].default_value = (.85, .8, .72, 1)
@@ -81,12 +88,15 @@ def unwrap_own():
 # ---------- Scanned furniture
 SCAN = {}
 for name, x, y, z, turn, scale, tris, block, xf in parts.ITEMS:
-    before = set(bpy.data.objects)
+    before = set(bpy.data.objects); name, _, only = name.partition('#')
     bpy.ops.import_scene.gltf(filepath=f'{W}/a/{name}/{name}.gltf')
     new = [o for o in bpy.data.objects if o not in before]
     bpy.context.view_layer.update()
     m = xf @ Matrix.Translation((x, y, z)) @ Matrix.Rotation(math.radians(turn), 4, 'Z') @ Matrix.Scale(scale, 4)
-    meshes = [o for o in new if o.type == 'MESH']
+    meshes = [o for o in new if o.type == 'MESH' and re.search(only, re.sub(r'\.\d+$', '', o.name))]
+    if only:
+        c = [o.matrix_world @ Vector(b) for o in meshes for b in o.bound_box]; lo, hi = ([f(v[i] for v in c) for i in range(3)] for f in (min, max))
+        m = m @ Matrix.Translation((-(lo[0] + hi[0]) / 2, -(lo[1] + hi[1]) / 2, -lo[2]))
     total = sum(sum(len(p.vertices) - 2 for p in o.data.polygons) for o in meshes)
     for o in meshes:
         w = m @ o.matrix_world
@@ -96,7 +106,7 @@ for name, x, y, z, turn, scale, tris, block, xf in parts.ITEMS:
         for s in o.material_slots:
             SCAN[s.material.name] = [name, s.material.name.split('.')[0]]
     for o in new:
-        if o.type != 'MESH': bpy.data.objects.remove(o)
+        if o not in meshes: bpy.data.objects.remove(o)
     bpy.context.view_layer.update()
     if block:
         c = [o.matrix_world @ Vector(b) for o in meshes for b in o.bound_box]
@@ -139,8 +149,8 @@ l.new(e.outputs[0], cap.inputs[0]); l.new(cap.outputs[0], tint.inputs[0]); l.new
 sun = bpy.data.lights.new('sun', 'SUN'); sun.angle = math.radians(1.1)
 so = bpy.data.objects.new('sun', sun); so.rotation_euler = Vector((.42, 1, -.78)).to_track_quat('-Z', 'Y').to_euler(); scene.collection.objects.link(so)
 lamps = []
-for x, y, z, power, size in parts.LAMPS:
-    q = bpy.data.lights.new('p', 'POINT'); q.color = (1, .78, .52); q.shadow_soft_size = size; o = bpy.data.objects.new('p', q); o.location = (x, y, z); o.visible_camera = o.visible_glossy = False; scene.collection.objects.link(o); lamps.append((q, power))
+for x, y, z, power, size, color in parts.LAMPS:
+    q = bpy.data.lights.new('p', 'POINT'); q.color = (1, .78, .52); q.shadow_soft_size = size; o = bpy.data.objects.new('p', q); o.location = (x, y, z); o.visible_camera = o.visible_glossy = False; scene.collection.objects.link(o); lamps.append((q, power, color))
 for a0, a1, z0, z1 in parts.WINDOWS:
     a = bpy.data.lights.new('portal', 'AREA'); a.shape = 'RECTANGLE'; a.size, a.size_y = a1 - a0, z1 - z0; a.cycles.is_portal = True
     o = bpy.data.objects.new('portal', a); m = (a0 + a1) / 2, (z0 + z1) / 2
@@ -149,7 +159,9 @@ def lights(sky=(0, 0, 0), sun_=(0, 0, 0), lamp=(0, 0, 0)):
     n['Background'].inputs[1].default_value = 5.5 if any(sky) else 0; tint.inputs[1].default_value = sky
     k = max(sun_); sun.energy = 13 * k; sun.color = [c * v / (k or 1) for c, v in zip((1, .86, .68), sun_)]
     k = max(lamp)
-    for q, power in lamps: q.energy = power * k; q.color = [c * v / (k or 1) for c, v in zip((1, .78, .52), lamp)]
+    for q, power, color in lamps: q.energy = power * k; q.color = [c * v / (k or 1) for c, v in zip(color, lamp)]
+    for m in bpy.data.materials:
+        if m.name.startswith('neon') or m.name == 'arcade': m.node_tree.nodes['Principled BSDF'].inputs['Emission Strength'].default_value = float(k > 0)
     bpy.data.materials['lamp'].node_tree.nodes['Principled BSDF'].inputs['Emission Strength'].default_value = 9 * k
     BEYOND.inputs['Emission Strength'].default_value = .10 * max(sky) + .06 * max(sun_) + .14 * k
 LAYERS = {'sky': dict(sky=(1, 1, 1)), 'sun': dict(sun_=(1, 1, 1)), 'lamps': dict(lamp=(1, 1, 1))}
@@ -163,7 +175,7 @@ def look(time_, samples):
     '''A plan from above and two views from the doors.'''
     hour(time_); scene.cycles.samples = samples
     c, o = camera('ORTHO'); c.ortho_scale = max(LX, LY) + .1; c.clip_start = 2.45; o.location = (LX / 2, LY / 2, 5); scene.render.resolution_x, scene.render.resolution_y = (800, 800) if not HALL else (1200, 220); scene.render.filepath = f'{OUT}/top.png'; bpy.ops.render.render(write_still=True)
-    c, o = camera(); c.lens_unit = 'FOV'; c.angle = math.radians(88); scene.render.resolution_x, scene.render.resolution_y = 720, 440
+    c, o = camera(); c.lens_unit = 'FOV'; c.angle = math.radians(88); scene.render.resolution_x, scene.render.resolution_y = 576, 352
     for i, (a, b) in enumerate((((.3, .9, 1.6), (9, .8, 1.2)), ((9.8, .4, 1.6), (4, 1.3, 1.2))) if HALL else (((1.05, 4.6, 1.6), (3.1, 1.2, .95)), ((4.8, 2.3, 1.6), (1.0, 2.2, 1.0)), ((.5, .5, 1.6), (4, 4, 1.0)))):
         o.location = a; o.rotation_euler = (Vector(b) - Vector(a)).to_track_quat('-Z', 'Y').to_euler(); scene.render.filepath = f'{OUT}/v{i}.png'; bpy.ops.render.render(write_still=True)
 def compare(time_, views):
@@ -183,7 +195,8 @@ def check():
         if (i, j) in seen or not free(i * s, j * s): continue
         seen.add((i, j)); todo += [(i + 1, j), (i - 1, j), (i, j + 1), (i, j - 1)]
     ok = all((round(x / s), round(y / s)) in seen for x, y in ends)
-    print('CHECK', ROOM, 'ok' if ok else 'BLOCKED', 'free', round(len(seen) * s * s, 1), 'm2 of', round(LX * LY, 1), 'polygons', sum(len(o.data.polygons) for o in scene.objects if o.type == 'MESH'), 'scans', len(parts.ITEMS))
+    dg = bpy.context.evaluated_depsgraph_get(); tris = sum(sum(len(p.vertices) - 2 for p in o.evaluated_get(dg).data.polygons) for o in scene.objects if o.type == 'MESH')
+    print('CHECK', ROOM, 'ok' if ok else 'BLOCKED', 'free', round(len(seen) * s * s, 1), 'm2 of', round(LX * LY, 1), 'triangles', tris, 'scans', len(parts.ITEMS))
 
 def pixels(img):
     a = np.empty(len(img.pixels), 'f4'); img.pixels.foreach_get(a); return a.reshape(img.size[1], img.size[0], 4)

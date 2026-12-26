@@ -26,7 +26,15 @@ MATS = {
     'rust': ('caban', .4, (.62, .55, .6), 1, 0), 'black': flat((.02, .021, .022), .38), 'screen': flat((.006, .007, .008), .07),
     'steel': flat((.62, .63, .64), .27, 1), 'brass': flat((.72, .52, .27), .3, 1), 'mirror': flat((.93, .94, .94), .02, 1), 'fridge': flat((.45, .46, .47), .33, .8),
     'ceramic': flat((.90, .90, .88), .12), 'water': flat((.42, .60, .62), .05), 'red': flat((.62, .09, .05), .4), 'yellow': flat((.85, .52, .06), .4), 'blue': flat((.07, .22, .48), .4), 'green': flat((.10, .36, .20), .4),
-    'books': ('_books', 1, (1, 1, 1), .8, 0), 'art': ('_art', 1, (1, 1, 1), .7, 0), 'lamp': flat((1, .9, .76), 1), 'glass': flat((.8, .9, .9), .03),
+    'books': ('_books', 1, (1, 1, 1), .8, 0), 'art': ('_art', 1, (1, 1, 1), .7, 0), 
+    'plum': paint((.34, .15, .20), .95), 'sage': paint((.50, .60, .50), .95), 'rosy': paint((.86, .52, .42), .95), 'ink': paint((.085, .10, .15), .9),
+    'concrete': ('concrete_floor_worn_001', 2.6, (1.9, 1.86, 1.8), .8, 0), 'slab': ('garage_floor', 2.6, (1.15, 1.2, 1.3), .8, 0), 'terracotta': ('terracotta_floor_tiles', 2.2, (2.3, 2.5, 2.4), .8, 0),
+    'planks': ('dark_wooden_planks', 2.2, (2.0, 1.75, 1.5), .8, 0), 'checker': ('checkered_pavement_tiles', 3.2, (1.7, 1.75, 1.8), .55, 0),
+    'brick': ('brick_wall_006', 2.6, (.62, .74, .86), 1, 0), 'whitebrick': ('painted_brick', 1.8, None, 1, 0), 'osb': ('oriented_strand_board', 1.2, (1, .97, .92), .9, 0),
+    'felt': cloth((.12, .62, .42)), 'leather': ('brown_leather', .8, (2.0, 1.7, 1.5), .8, 0), 'soil': ('brown_leather', .3, (.45, .5, .6), 1.4, 0),
+    'machine': flat((.10, .20, .15), .4, .2), 'white': flat((.86, .86, .84), .35), 'orange': flat((.80, .20, .04), .4), 'cyan': flat((.03, .42, .55), .35),
+    'neon_orange': flat((9, 2.2, .35), 1), 'neon_cyan': flat((.5, 5.5, 8), 1), 'arcade': ('_arcade', 1, (2.2, 2.2, 2.2), 1, 0),
+    'lamp': flat((1, .9, .76), 1), 'glass': flat((.8, .9, .9), .03),
 }
 XF = Matrix()
 @contextmanager
@@ -36,9 +44,10 @@ def place(x, y, turn=0, z=0):
     old = XF; XF = old @ Matrix.Translation((x, y, z)) @ Matrix.Rotation(math.radians(turn), 4, 'Z')
     try: yield
     finally: XF = old
-LAMPS = []  # Points of warm light: x, y, z, strength, size.
-def light(x, y, z, power=22, size=.12):
-    LAMPS.append((*(XF @ Vector((x, y, z))), power, size))
+LAMPS = []  # Points of light, warm unless told otherwise: x, y, z, strength, size, colour.
+WARM = (1, .78, .52)
+def light(x, y, z, power=22, size=.12, color=WARM):
+    LAMPS.append((*(XF @ Vector((x, y, z))), power, size, color))
 BLOCKS = []  # Footprints players walk around: x0, x1, y0, y1, height.
 
 def finish(bm, mat, smooth=False, block=False):
@@ -76,6 +85,26 @@ def tube(mat, a, b, r, r2=None, n=16):
     m = Matrix.Translation((a + b) / 2) @ (b - a).to_track_quat('Z', 'Y').to_matrix().to_4x4()
     bmesh.ops.create_cone(bm, cap_ends=True, segments=n, radius1=r, radius2=r if r2 is None else r2, depth=(b - a).length, matrix=m)
     return finish(bm, mat, True)
+
+def ball(mat, x, y, z, r, detail=2):
+    bm = bmesh.new()
+    bmesh.ops.create_icosphere(bm, subdivisions=detail, radius=r, matrix=Matrix.Translation((x, y, z)))
+    return finish(bm, mat, True)
+
+def prism(mat, outline_, x0, x1):
+    """A side view (y, z points) drawn out along x."""
+    bm = bmesh.new()
+    a, b = ([bm.verts.new((x, y, z)) for y, z in outline_] for x in (x0, x1))
+    bm.faces.new(a); bm.faces.new(b[::-1])
+    for i in range(len(a)): bm.faces.new((a[i - 1], a[i], b[i], b[i - 1]))
+    return finish(bm, mat)
+
+def plate(mat, corners, cell):
+    """Four corners, from bottom left, that show one part (u0, u1, v0, v1) of a picture."""
+    bm = bmesh.new(); f = bm.faces.new([bm.verts.new(c) for c in corners]); uv = bm.loops.layers.uv.new('UVMap'); u0, u1, v0, v1 = cell
+    for l, c in zip(f.loops, ((u0, v0), (u1, v0), (u1, v1), (u0, v1))): l[uv].uv = c
+    me = bpy.data.meshes.new(mat); bm.to_mesh(me); bm.free(); o = add(me, mat); o['uv'] = 1
+    return o
 
 def cushion(mat, x0, x1, y0, y1, z0, z1, puff=.03, tilt=0, soft=.045, turn=0):
     bm = bmesh.new()
@@ -194,6 +223,7 @@ def curtain(x0, x1, y, z0, z1, seed):
     return o
 
 ITEMS = []  # Scanned furniture: name, x, y, z, turn in degrees, scale, triangles, blocks walking.
+# 'name#part' takes only the objects of a set whose name fits, and stands them on the given point.
 def item(name, x, y, z=0, turn=0, scale=1, tris=6000, block=False):
     ITEMS.append((name, x, y, z, turn, scale, tris, block, XF.copy()))
 

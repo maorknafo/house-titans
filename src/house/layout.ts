@@ -19,7 +19,8 @@ export interface Door { area: Area; height: number; rooms: [number, number] }
 export interface Layout { no: number; time: string; rooms: Placed[]; doors: Door[]; blocks: [...Area, number][]; start: { x: number; z: number; yaw: number } }
 
 export const HOUSES = 9999;
-const OTHERS = ['bedroom', 'kids', 'study', 'bath'];
+/** Every house has a living room, a kitchen and two of these. The server knows the same list: game.design in 009_rooms.sql. */
+const OTHERS = ['bedroom', 'kids', 'study', 'bath', 'dining', 'workshop', 'games', 'garden'];
 
 /** Whole-number arithmetic only: every browser gives the same numbers. */
 function dice(seed: number) {

@@ -12,8 +12,8 @@ const db = new pg.Client({ connectionString: process.env.DATABASE_URL });
 await db.connect();
 await db.query('set client_min_messages = warning; drop schema if exists game cascade; drop schema if exists realtime cascade; drop schema public cascade; create schema public; grant usage on schema public to public');
 const M = 'supabase/migrations/';
-for (const f of ['tests/stub.sql', M + '001_rooms.sql', 'supabase/rules.sql', ...['002_match', '003_hunt', '004_stations', '005_rivals', '006_clips'].map((n) => `${M}${n}.sql`), 'supabase/house.sql', M + '007_house.sql', M + '008_weapons.sql']) await db.query(fs.readFileSync(f, 'utf8'));
-const rules = JSON.parse(fs.readFileSync('public/house/2/house.json'));
+for (const f of ['tests/stub.sql', M + '001_rooms.sql', 'supabase/rules.sql', ...['002_match', '003_hunt', '004_stations', '005_rivals', '006_clips'].map((n) => `${M}${n}.sql`), 'supabase/house.sql', M + '007_house.sql', M + '008_weapons.sql', M + '009_rooms.sql']) await db.query(fs.readFileSync(f, 'utf8'));
+const rules = JSON.parse(fs.readFileSync('public/house/3/house.json'));
 const one = async (q, ...a) => Object.values((await db.query(q, a)).rows[0] ?? {})[0];
 const ok = (name, more = '') => console.log('PASS', name, more);
 const near = (a, b) => Math.abs(a - b) < 1e-6;
@@ -110,7 +110,8 @@ ok('a clear shot takes 20 health, and the weapon must cool down');
 await pass(600);
 assert.equal((await shot(a, b, ...p, aim(p, [q[0], 1.2, q[1]]).map((v, i) => (i === 1 ? v : -v)))).reason, 'elsewhere');
 ok('aiming the other way does not count');
-[p, q] = pair(0, 3, false);
+// Far enough apart that nobody could have walked it meanwhile.
+do [p, q] = pair(0, 3, false); while (Math.hypot(p[0] - q[0], p[1] - q[1]) < 7);
 await stand(a, ...p); await stand(b, ...q); await pass(600);
 r = await shot(a, b, ...p, aim(p, [q[0], 1.2, q[1]]));
 assert.equal(r.reason, 'blocked');
@@ -194,6 +195,7 @@ async function hunt() {
   // The dice choose the Titan; the test needs it to be D.
   await db.query(`select game.cast_role(id, case when id = $1 then 'titan' else 'hunter' end, 3), game.arm(id) from game.players where room = $2`, [d.player, a.state.code]);
   await db.query(`select game.arm(id) from game.players where room = $1`, [a.state.code]);
+  await db.query('update game.rooms set last_titan = $1 where code = $2', [d.player, a.state.code]); // As if the dice had chosen D
   st = await call('sync_room', ...seat(a));
   assert.deepEqual(all.map((s) => [get(st, s).damage, get(st, s).cooldownMs]), [[50, 1500], [34, 900], [50, 1200]]);
   await pass(10500);

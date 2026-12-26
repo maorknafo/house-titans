@@ -47,14 +47,15 @@ mats, bins, parts, owner = {}, [], [], {}
 def own(name):
     tex, _, tint, rough, metal = plan.MATS[name]
     m = {'color': tint or (.86, .83, .78), 'rough': rough, 'metal': metal}
-    if tex and tex[0] == '_': m['map'] = picture(f'{W}/{tex[1:]}.png', tex[1:], 1024 if tex == '_art' else 64, 88)
+    if tex and tex[0] == '_': m['map'] = picture(f'{W}/{tex[1:]}.png', tex[1:], 64 if tex == '_books' else 1024, 88)
     elif tex:
         size = 1024 if name in ('floor', 'parquet', 'tiles', 'terrazzo', 'square', 'oak', 'walnut', 'splash', 'splash_green', 'splash_blue') else 512
         s = f'{W}/x/{tex}/'
-        m['map'] = picture(s + 'Diffuse.jpg', tex, size, 84, grey=tint is None, gain=1.7)
+        m['map'] = picture(s + 'Diffuse.jpg', tex, size, 84, grey=tint is None, gain=1.34 if name == 'whitebrick' else 1.7)
         m['nor'] = picture(s + 'nor_gl.jpg', tex + '_n', size, 86); m['orm'] = picture(s + 'Rough.jpg', tex + '_r', 512, 78)
         m['plain'] = 1  # The roughness picture holds nothing else.
     if name == 'lamp': m['glow'] = 1
+    if name.startswith('neon') or name == 'arcade': m['glow'] = 1; m['neon'] = 1
     if name == 'glass': m['glass'] = 1
     if name == 'linen': m['double'] = 1
     return m

@@ -21,7 +21,7 @@ const ok=(v,n)=>{console.log(v?'PASS':'FAIL',n);if(!v)process.exitCode=1};
    while(q.length){const [i,j]=q.pop(),X=b.x+i*S,Z=b.z+j*S,k=i*1000+j;if(seen.has(k)||!b.fits(X,Z))continue;seen.add(k);const n=l.rooms.findIndex(({area:[a,c,d,e]})=>X>=a&&X<=c&&Z>=d&&Z<=e);if(n>=0)rooms.add(n);else if(!l.doors.some(({area:[a,c,d,e]})=>X>=a-.01&&X<=c+.01&&Z>=d-.01&&Z<=e+.01))leak++;if(seen.size>30000){leak=9999;break}q.push([i+1,j],[i-1,j],[i,j+1],[i,j-1])}
    if(rooms.size!==5){cut++;bad||='rooms '+l.no}if(seen.size*S*S<30){small++}}
   return{leak,cut,small,bad,kinds:kinds.size,times:Object.keys(times).length,plans:plans.size}});
- ok(!many.leak&&!many.cut&&!many.small&&!many.bad,'240 houses: every room can be reached, no way out, the same number gives the same house '+JSON.stringify(many));ok(many.kinds===14&&many.times===4&&many.plans>225,'houses differ in rooms and in the hour of the day');
+ ok(!many.leak&&!many.cut&&!many.small&&!many.bad,'240 houses: every room can be reached, no way out, the same number gives the same house '+JSON.stringify(many));ok(many.kinds===22&&many.times===4&&many.plans>225,'houses differ in rooms and in the hour of the day');
  const r=await p.evaluate(()=>{const b=window.__walk.body;let bad=0;const rnd=(n=>()=>(n=(n*16807)%2147483647)/2147483647)(7);const o={x:b.x,z:b.z};let far=0;for(let t=0;t<40000;t++){if(t%40===0)b.yaw=rnd()*6.3;b.move(.05,rnd()*.4-.2,1);if(!b.fits(b.x,b.z))bad++;far=Math.max(far,Math.hypot(b.x-o.x,b.z-o.z))}return{bad,far:Math.round(far)}});
  ok(r.bad===0&&r.far>4,'half an hour of random walking never enters a wall or furniture '+JSON.stringify(r));
  // Rooms that are left out must not be missed: compare with a picture of everything.

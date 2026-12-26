@@ -2,9 +2,9 @@ import * as THREE from 'three';
 import { design, type Layout, type Light, type Placed, type RoomShape, type Rules } from './layout';
 
 /** Address of the prepared rooms. The number changes with the files, so phones may keep them for good. */
-const BASE = './house/2/';
+const BASE = './house/3/';
 
-interface Mat { color: Light; rough: number; metal: number; map?: string; nor?: string; orm?: string; plain?: 1; cut?: 1; double?: 1; glow?: 1; shine?: string; glass?: 1 }
+interface Mat { color: Light; rough: number; metal: number; map?: string; nor?: string; orm?: string; plain?: 1; cut?: 1; double?: 1; glow?: 1; neon?: 1; shine?: string; glass?: 1 }
 interface Part { mat: string; lit: 'map' | 'point' | 'none'; n: number; i: number; wide: 0 | 1; uv: [number, number, number]; at: number }
 /** Brightest value of a light picture, then the lowest share and the range of red and of blue. */
 type Range = [most: number, r: number, dr: number, b: number, db: number];
@@ -317,7 +317,8 @@ export class World {
   private material(p: Part, to: Shown, tex: Map<string, THREE.Texture>, lite: boolean, lamps: Light): THREE.Material {
     const d = this.files.mats[p.mat];
     if (d.glow) {
-      const m = new THREE.MeshBasicMaterial({ color: new THREE.Color(7 * lamps[0], 5.2 * lamps[1], 3.3 * lamps[2]) });
+      // Neon signs and screens keep their own colour at every hour.
+      const m = new THREE.MeshBasicMaterial(d.neon ? { color: new THREE.Color(...d.color), map: tex.get(d.map ?? '') ?? null } : { color: new THREE.Color(7 * lamps[0], 5.2 * lamps[1], 3.3 * lamps[2]) });
       m.onBeforeCompile = (s) => this.develop(s);
       this.garbage.push(m);
       return m;

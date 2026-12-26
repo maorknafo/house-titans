@@ -6,7 +6,7 @@ import { Effects } from './fx';
 import { type Box, under } from './geometry';
 import { banner } from './banner';
 import { announce, hush, type Line, unlockVoice } from './announcer';
-import { type Clocks, clocks, outcome, renderHud, renderResults, showTask, tally, tickHud, titleOf } from './hud';
+import { accuracy, type Clocks, clocks, outcome, renderHud, renderResults, showTask, tally, tickHud, titleOf } from './hud';
 import { type HitEvent, NetError, type Player, Room, type RoomState } from './net';
 import type { Hangar } from './home/hangar';
 import { firstLang, type Key, lang, setLang, t } from './i18n';
@@ -17,6 +17,8 @@ import { type Pref, prefs, setPref } from './prefs';
 import { Scanner } from './scanner';
 import { isRoom, type RoomName, ROOMS } from './stations';
 import { forgetRivals, record, rivalOf, rivals } from './rivals';
+import { type Card, CARD_S, drawCard } from './card';
+import { canEncode, Recorder } from './clips';
 import type { WeaponId } from './weapons/models';
 import { type OwnWeapon, Rig, WEAPONS } from './weapons/rig';
 
@@ -44,6 +46,9 @@ const room = new Room();
 const scanner = new Scanner();
 const fx = new Effects($<HTMLCanvasElement>('overlay'), video);
 let rig: Rig | null = null;
+const recorder = new Recorder({ video, weapon: () => rig?.canvas, effects: $<HTMLCanvasElement>('overlay'), dark: () => fx.dark });
+let encodes = false;
+void canEncode().then((ok) => (encodes = ok));
 
 /** check: camera test and waiting. count: server countdown. live: shots count. over: results, camera work paused. */
 let mode: 'off' | 'check' | 'count' | 'live' | 'over' = 'off';
@@ -176,6 +181,7 @@ function renderPlayers() {
   });
   $('players').replaceChildren(...rows);
   renderStations();
+  renderConsent();
   $('players').classList.toggle('many', seats > 2);
   $('goal').textContent = t(hunting() ? 'goalHunt' : 'goal');
   const past = hunting() ? undefined : rivalOf(foe()?.tag);
@@ -329,6 +335,7 @@ room.onState = (s) => {
   renderPlayers();
   renderHud(s, me(), foe());
   arm();
+  watchConsent(before);
   const titan = s.players.find((p) => p.role === 'titan');
   if (titan) fx.titanHealth = titan.health / titan.full;
   if (mode === 'off') return;
@@ -412,6 +419,7 @@ function stopCamera() {
   session++;
   mode = 'off';
   hush();
+  forgetClip();
   clearTimeout(ending);
   ending = 0;
   result = null;
@@ -581,6 +589,7 @@ function frame(now: number) {
   watchClock(now);
   rig?.frame(now, dt, !isOut() && (mode === 'live' || mode === 'count'));
   fx.frame(dt, rig);
+  if (mode === 'live') recorder.frame(now, frameAvg * 1000);
   watchSpeed(dt);
   requestAnimationFrame(frame);
 }
@@ -633,6 +642,7 @@ function lastBlow(s: RoomState) {
   ending = window.setTimeout(finish, ENDING_MS);
   const fell = s.side === 'hunters';
   announce(fell ? 'titanDown' : 'titanRules', 250);
+  recorder.mark(9);
   sideSaid = true;
   if (fell) {
     fx.eliminate();
@@ -661,6 +671,7 @@ function finish() {
   const them = foe();
   if (m && them && !hunting()) record(`${m.id}/${state!.round}`, them.tag, them.name, outcome(state!, m));
   if (mode !== 'over') {
+    void recorder.finish().then(renderClipButton);
     mode = 'over';
     clearTimeout(countTimer);
     fx.clear();
@@ -684,6 +695,7 @@ function showResults() {
   $('check').hidden = true;
   $('game').classList.remove('out', 'safe', 'low');
   renderResults(result.s, result.me, state!);
+  renderClipButton();
 }
 
 function startCheck() {
@@ -783,6 +795,8 @@ function startCountdown(ms: number) {
   if (ms > 0) announceRole();
   calmDown();
   hush();
+  forgetClip();
+  $<HTMLDialogElement>('clipSheet').close();
   spree = 0;
   nemesis = '';
   sideSaid = false;
@@ -796,6 +810,7 @@ function startCountdown(ms: number) {
     const left = Math.ceil((end - performance.now()) / 1000);
     if (left <= 0) {
       mode = 'live';
+      if (clipsOn() && encodes) recorder.start();
       $('role').hidden = true;
       if (ms > 0) {
         sfx.go();
@@ -898,6 +913,7 @@ let sideSaid = false;
 /** What the announcer makes of an elimination, told from this player's point of view. */
 function call(h: HitEvent) {
   let line: Line | undefined;
+  recorder.mark(h.by === room.me ? (nemesis === h.target ? 7 : 5) + Math.min(spree, 2) * 1.5 : h.target === room.me ? 3 : 1);
   if (h.by === room.me) {
     spree++;
     if (nemesis === h.target) {
@@ -915,6 +931,7 @@ function call(h: HitEvent) {
 function onHit(h: HitEvent) {
   if (mode !== 'live') return;
   if (h.out && h.state.phase === 'live') call(h);
+  else if (h.by === room.me) recorder.mark(2);
   if (h.target !== room.me) {
     // Everyone hears about a fallen hunter; the shooter already has a banner.
     if (h.out && h.was === 'hunter' && h.by !== room.me && h.state.phase === 'live') {
@@ -951,6 +968,7 @@ function renderDebug() {
     ['sound', soundState()],
     ['awake', status.wake],
     ['vibrate', status.vibrate],
+    ['clip', recorder.on ? `${recorder.stats.fps.toFixed(0)} /s, ${recorder.stats.cost.toFixed(1)} ms` : recorder.tooSlow ? 'too slow' : 'off'],
     ['frame', `${Math.round(frameAvg * 1000)} ms`],
   ];
   debug.replaceChildren(
@@ -1097,7 +1115,173 @@ $('forget').addEventListener('click', () => {
   $('forget').textContent = t('forgetSure');
 });
 
-function openSheet(id: 'rivalSheet' | 'joinSheet' | 'stationSheet' | 'weaponSheet' | 'settingsSheet' | 'installSheet') {
+// ---------- Clips ----------
+
+/** Only with everyone's consent, and never alone in the room. */
+const clipsOn = () => !!state && state.players.length > 1 && state.players.every((p) => p.clips);
+/** The video being shown, and whether it came from the camera. */
+let movie: { blob: Blob; name: string } | null = null;
+let movieUrl = '';
+let movieJob = 0;
+let cardLoop = 0;
+
+function renderConsent() {
+  const { players } = state!;
+  const yes = players.filter((p) => p.clips).length;
+  const mine = !!me()?.clips;
+  $('openClips').textContent = clipsOn() ? t('clipsOn') : yes ? t('clipsCount', yes, Math.max(2, players.length)) : t('clips');
+  $('openClips').classList.toggle('asks', yes > 0 && !mine);
+  $('consentNote').textContent = !encodes ? t('clipsNever') : clipsOn() ? t('clipsAll') : players.length < 2 ? t('clipsAlone')
+    : t('clipsWait', yes, players.length, players.filter((p) => !p.clips).map((p) => p.name).join(', '));
+  $('consent').textContent = t(mine ? 'clipsNo' : 'clipsYes');
+  $('consent').className = mine ? 'second' : 'plate';
+  // Shown even if this phone cannot record: the others may be recording.
+  $('rec').hidden = !clipsOn() || state!.phase !== 'live';
+}
+
+/** Anyone who takes back their consent stops the recording and deletes every clip not yet saved. */
+function watchConsent(before: Player[]) {
+  const no = state!.players.find((p) => !p.clips && before.some((q) => q.id === p.id && q.clips));
+  if (no) {
+    const had = recorder.on || !!recorder.best;
+    forgetClip();
+    $<HTMLDialogElement>('clipSheet').close();
+    if (mode === 'live' || had) note(no.id === room.me ? t('recStopped') : t('recStoppedBy', no.name), false, 2200);
+  } else if (recorder.on && !clipsOn()) forgetClip();
+}
+
+function forgetMovie() {
+  movieJob++;
+  cancelAnimationFrame(cardLoop);
+  movie = null;
+  $<HTMLVideoElement>('clip').removeAttribute('src');
+  if (movieUrl) URL.revokeObjectURL(movieUrl);
+  movieUrl = '';
+}
+
+function forgetClip() {
+  recorder.drop();
+  forgetMovie();
+  renderClipButton();
+}
+
+function renderClipButton() {
+  $('showClip').textContent = t(recorder.best ? 'myClip' : 'cardBtn');
+  $('showClip').classList.toggle('hot', !!recorder.best);
+}
+
+function resultCard(): Card {
+  const { s, me: m } = result!;
+  const how = outcome(s, m);
+  const them = s.players.find((p) => p.id !== m.id);
+  const titled = [...state!.players, ...s.players].find((p) => p.title !== null && s.players.some((q) => q.id === p.id));
+  const duel = s.mode === 'duel' && !!them;
+  return {
+    how, verdict: t(how), names: duel ? [m.name, them.name] : null,
+    big: duel ? `${them.elims}:${m.elims}` : $('final').textContent!,
+    line: duel ? t('vsLine', m.hits, accuracy(m)) : t('huntLine', s.players.length),
+    title: titled ? titleOf(titled) : '', titleWho: titled ? t('titleFor', titled.name) : '',
+  };
+}
+
+async function openClip() {
+  if (!result) return;
+  forgetMovie();
+  const job = movieJob;
+  const footage = recorder.best;
+  const player = $<HTMLVideoElement>('clip');
+  const canvas = $<HTMLCanvasElement>('card');
+  const card = resultCard();
+  player.hidden = !footage;
+  canvas.hidden = !!footage;
+  $('dropClip').hidden = !footage;
+  $('clipTitle').textContent = t(footage ? 'clipHead' : 'cardHead');
+  const ios = /iPhone|iPad|Macintosh/.test(navigator.userAgent) && 'ontouchend' in document;
+  $('clipFine').textContent = `${t(footage ? 'clipFine' : recorder.tooSlow ? 'cardSlow' : 'cardFine')}${ios ? ` ${t('iosSave')}` : ''}`;
+  const busy = (on: boolean) => ['shareClip', 'saveClip'].forEach((id) => ($<HTMLButtonElement>(id).disabled = on));
+  busy(true);
+  $('clipNote').textContent = t('making');
+  if (!$<HTMLDialogElement>('clipSheet').open) openSheet('clipSheet');
+  if (!footage) {
+    const g = canvas.getContext('2d')!;
+    const began = performance.now();
+    const play = (now: number) => {
+      if (job !== movieJob || !$<HTMLDialogElement>('clipSheet').open) return;
+      drawCard(g, Math.max(0, (now - began) / 1000) % (CARD_S + 1), card);
+      cardLoop = requestAnimationFrame(play);
+    };
+    cardLoop = requestAnimationFrame(play);
+  }
+  try {
+    let blob: Blob;
+    let kind = 'mp4';
+    if (encodes) {
+      const { clipMovie, cardMovie } = await import('./movie');
+      blob = await (footage ? clipMovie(footage) : cardMovie(card));
+    } else {
+      const still = document.createElement('canvas');
+      still.width = canvas.width;
+      still.height = canvas.height;
+      drawCard(still.getContext('2d')!, CARD_S, card);
+      blob = await new Promise<Blob>((ok, no) => still.toBlob((b) => (b ? ok(b) : no(new Error('No picture'))), 'image/png'));
+      kind = 'png';
+    }
+    if (job !== movieJob) return;
+    movie = { blob, name: `house-titans.${kind}` };
+    movieUrl = URL.createObjectURL(blob);
+    if (footage) {
+      player.src = movieUrl;
+      // If the phone refuses to start it with sound, the play button is there.
+      void player.play().catch(() => {});
+    }
+    busy(false);
+    $('clipNote').textContent = '';
+  } catch (e) {
+    console.warn('No movie', e);
+    if (job === movieJob) $('clipNote').textContent = t('makeFail');
+  }
+}
+
+$('showClip').addEventListener('click', () => void openClip());
+$('clipSheet').addEventListener('close', () => $<HTMLVideoElement>('clip').pause());
+$('dropClip').addEventListener('click', () => {
+  forgetClip();
+  $<HTMLDialogElement>('clipSheet').close();
+});
+function saveMovie() {
+  const a = document.createElement('a');
+  a.href = movieUrl;
+  a.download = movie!.name;
+  a.click();
+  $('clipNote').textContent = t('saved');
+}
+$('saveClip').addEventListener('click', () => movie && saveMovie());
+$('shareClip').addEventListener('click', async () => {
+  if (!movie) return;
+  const files = [new File([movie.blob], movie.name, { type: movie.blob.type })];
+  if (!navigator.canShare?.({ files })) return saveMovie();
+  try {
+    await navigator.share({ files });
+  } catch { /* the player closed the share sheet */ }
+});
+$('openClips').addEventListener('click', () => {
+  renderConsent();
+  openSheet('consentSheet');
+});
+const setClips = async (on: boolean) => {
+  // Stops here at once; the server then stops the others.
+  if (!on) forgetClip();
+  try {
+    await room.clips(on);
+  } catch (e) {
+    $('consentNote').textContent = netText(e);
+    if (mode === 'live') note(t('noLink'));
+  }
+};
+$('consent').addEventListener('click', () => void setClips(!me()?.clips));
+$('rec').addEventListener('click', () => void setClips(false));
+
+function openSheet(id: 'consentSheet' | 'clipSheet' | 'rivalSheet' | 'joinSheet' | 'stationSheet' | 'weaponSheet' | 'settingsSheet' | 'installSheet') {
   sfx.slide();
   setNote('');
   $<HTMLDialogElement>(id).showModal();
@@ -1215,6 +1399,7 @@ function language(next: 'he' | 'en') {
   if (rig) nameWeapon(chosen);
   if (state) {
     renderPlayers();
+    renderClipButton();
     renderCheck();
     if (mode === 'over') showResults();
   }

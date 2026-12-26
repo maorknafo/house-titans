@@ -20,3 +20,12 @@ Real-life PvP phone shooter played inside a house, with on-device person detecti
 - `CAMS=... node tests/duel.cjs`: a full match between two browsers with a simulated camera.
 
 Game balance lives in `supabase/rules.sql`.
+
+## Highlight clips
+
+Off until every player in the room agrees. Each phone keeps the last 13 seconds of its own view in memory (`src/clips.ts`),
+cuts about 10 seconds around its best moment, and builds an MP4 on the phone (`src/movie.ts`). Nothing is uploaded, the
+microphone is never opened, and unsaved clips are dropped at the next round. A phone that cannot keep up stops recording
+and offers a results card instead. `VITE_SLOW_OK=1` lifts that limit for test builds only.
+
+Video files are written with [Mediabunny](https://mediabunny.dev) and its AAC encoder (MPL-2.0, built on FFmpeg).

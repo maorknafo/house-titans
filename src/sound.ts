@@ -5,7 +5,8 @@ type Ctx = BaseAudioContext;
 let ctx: Ctx | null = null;
 let master: GainNode | null = null;
 let muted = false;
-const LEVEL = 0.72;
+export const LEVEL = 0.72;
+let mixed: AudioNode;
 let dry: AudioNode;
 let room: AudioNode;
 let bed: GainNode;
@@ -32,6 +33,7 @@ export function attach(c: Ctx) {
   const out = c.createGain();
   out.gain.value = muted ? 0 : LEVEL;
   master = out;
+  mixed = comp;
   drive.connect(comp).connect(out).connect(c.destination);
   const mix = c.createGain();
   mix.connect(drive);
@@ -83,6 +85,29 @@ export function unlockSound() {
 export const resumeSound = () => {
   if (ctx && 'resume' in ctx) void (ctx as AudioContext).resume().catch(() => {});
 };
+
+/**
+ * Copies the game's sound, before the mute switch, for a clip. Times are on the sound clock;
+ * `offsetMs` turns them into the page's clock. Returns a way to stop.
+ */
+export async function tapSound(onBlock: (rate: number, offsetMs: number, at: number, l: Float32Array, r: Float32Array) => void): Promise<() => void> {
+  const c = ctx as AudioContext | null;
+  if (!c?.audioWorklet) throw new Error('No sound to record');
+  // Loading the same file twice is harmless: the browser keeps the first one.
+  await c.audioWorklet.addModule('./tap.js');
+  const node = new AudioWorkletNode(c, 'tap', { channelCount: 2, channelCountMode: 'explicit' });
+  node.port.onmessage = ({ data }) => onBlock(c.sampleRate, performance.now() - c.currentTime * 1000, data.at, data.l, data.r);
+  const from = mixed;
+  from.connect(node);
+  // Its output is silent; the connection keeps it running on every browser.
+  node.connect(c.destination);
+  return () => {
+    node.port.onmessage = null;
+    node.port.postMessage('stop');
+    from.disconnect(node);
+    node.disconnect();
+  };
+}
 
 /** Lowers the game sounds while the announcer talks. */
 export function duck(on: boolean) {

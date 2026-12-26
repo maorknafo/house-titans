@@ -116,7 +116,7 @@ export function tally(won: number, lost: number) {
   });
 }
 
-const accuracy = (p: Player) => (p.shots ? `${Math.round((p.hits / p.shots) * 100)}%` : '0%');
+export const accuracy = (p: Player) => (p.shots ? `${Math.round((p.hits / p.shots) * 100)}%` : '0%');
 function table(rows: (string | number)[][], mark: (row: number) => string = () => '') {
   $('stats').replaceChildren(...rows.map((cells, r) => {
     const tr = document.createElement('tr');

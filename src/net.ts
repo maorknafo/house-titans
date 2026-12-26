@@ -16,6 +16,8 @@ export interface Player {
   role: Role; full: number; damage: number; cooldownMs: number; shirt: Tone | null;
   /** The next hit is stronger; `damage` already includes it. */
   charged: boolean;
+  /** Agreed to highlight clips. */
+  clips: boolean;
   /** Safe from the current lava. */
   grounded: boolean;
   /** Milliseconds until this player returns, and until protection ends. */
@@ -169,6 +171,11 @@ export class Room {
 
   async stations(rooms: RoomName[]) {
     this.accept(await rpc<RoomState>('set_stations', { ...this.auth(), p_stations: rooms }));
+  }
+
+  /** Agrees to highlight clips, or stops them for the whole room. */
+  async clips(on: boolean) {
+    this.accept(await rpc<RoomState>('set_clips', { ...this.auth(), p_on: on }));
   }
 
   async scan(station: number) {

@@ -10,9 +10,11 @@
   },
   "dependencies": {
     "@fontsource-variable/noto-sans-hebrew": "^6.0.0",
+    "@mediabunny/aac-encoder": "^1.66.8",
     "@mediapipe/tasks-vision": "^1.5.0",
     "@supabase/realtime-js": "^2.121.0",
     "jsqr": "^1.4.0",
+    "mediabunny": "^1.66.8",
     "three": "^0.188.0",
     "uqr": "^0.1.3"
   },

@@ -273,3 +273,16 @@ select{flex:1;min-width:0;height:56px;border:0;border-radius:0;color:var(--text)
 #caption{position:absolute;inset:auto 0 calc(33% + env(safe-area-inset-bottom));z-index:1;width:fit-content;max-width:min(86vw,340px);margin:0 auto;padding:6px 14px 7px;color:var(--text);background:#0b1215e0;font:700 18px/1.3 Titan,sans-serif;text-align:center;pointer-events:none}#caption:empty,#game:has(#results:not([hidden])) #caption{display:none}
 @media(max-height:700px){#crown{margin-top:8px;padding:5px 22px 6px}#crown b{font-size:22px}#head{margin-top:8px;font-size:16px}#head b{font-size:23px}}
 @media(prefers-reduced-motion:reduce){#crown{animation:none}}
+
+/* Clips */
+.pair .second{min-width:0;white-space:nowrap}#lobby .pair .second{padding:0 6px;font-size:17px}
+#openClips.asks{color:#141d20;background:var(--bone)}
+#consent{width:100%}.sheet p.note{color:var(--text)}
+#rec{grid-column:3;grid-row:1;display:flex!important;flex-direction:column;align-items:center;justify-content:center;gap:4px;color:var(--text)}#rec[hidden]{display:none!important}#rec span{font:700 11px/1 Titan,sans-serif;font-variation-settings:'wdth' 70}
+#rec i{width:14px;height:14px;border-radius:50%;background:#ff3b30;animation:rec 1.4s ease-in-out infinite alternate}@keyframes rec{to{opacity:.35}}.calm #rec i{animation:none}
+#showClip{align-self:center;flex:none;margin-top:14px;min-height:50px;font-size:18px}#showClip.hot{color:#141d20;background:var(--signal)}
+#show{display:grid;justify-content:center;margin:6px 0}#show>*{height:min(54dvh,520px);aspect-ratio:9/16;background:#000}
+#clipSheet .note{min-height:22px;margin:0 0 6px}#clipSheet .plate{width:100%}#clipSheet button:disabled{opacity:.45}#clipSheet .fine{margin:0}
+@media(max-height:700px){#showClip{margin-top:8px;min-height:44px;font-size:16px}#show>*{height:46dvh}#clipSheet .plate{min-height:56px;font-size:24px}#lobby .pair .second{font-size:16px}}
+@media(prefers-reduced-motion:reduce){#rec i{animation:none}}
+@media(max-height:700px){#results{padding-top:calc(14px + env(safe-area-inset-top))}#results .house{padding:44px 0 8px;width:240px}#verdict{font-size:40px}#final b{font-size:58px}#results.duel #stats{margin:8px 0}#results.duel #stats :is(th,td){padding:4px}#results .quiet{min-height:40px;margin-top:2px}#results footer{padding-top:6px}}

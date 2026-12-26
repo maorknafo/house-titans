@@ -9,7 +9,7 @@ if (!['localhost', '127.0.0.1'].includes(host)) throw new Error('Local databases
 const db = new pg.Client({ connectionString: process.env.DATABASE_URL });
 await db.connect();
 await db.query('set client_min_messages = warning; drop schema if exists game cascade; drop schema if exists realtime cascade; drop schema public cascade; create schema public; grant usage on schema public to public');
-for (const f of ['tests/stub.sql', 'supabase/migrations/001_rooms.sql', 'supabase/rules.sql', 'supabase/migrations/002_match.sql', 'supabase/migrations/003_hunt.sql', 'supabase/migrations/004_stations.sql', 'supabase/migrations/005_rivals.sql']) await db.query(await readFile(f, 'utf8'));
+for (const f of ['tests/stub.sql', 'supabase/migrations/001_rooms.sql', 'supabase/rules.sql', 'supabase/migrations/002_match.sql', 'supabase/migrations/003_hunt.sql', 'supabase/migrations/004_stations.sql', 'supabase/migrations/005_rivals.sql', 'supabase/migrations/006_clips.sql']) await db.query(await readFile(f, 'utf8'));
 
 const call = async (fn, ...args) => {
   await db.query('begin; set local role anon');
@@ -372,6 +372,19 @@ const tests = {
     const a = await call('create_room', 'A', tag);
     const b = await call('join_room', a.state.code, 'B');
     assert.deepEqual(b.state.players.map((p) => p.tag), [tag, null]);
+  },
+  async 'clips are off until each player agrees, and anyone can stop them mid-round'() {
+    const { a, b } = await house([]);
+    assert.deepEqual((await sync(a)).players.map((p) => p.clips), [false, false]);
+    await assert.rejects(call('set_clips', ...seat(a), true), /playing/);
+    await pass(200000);
+    await call('set_clips', ...seat(a), true);
+    assert.deepEqual([get(await sync(b), a).clips, get(await sync(b), b).clips], [true, false]);
+    await call('set_clips', ...seat(b), true);
+    await call('set_ready', ...seat(a), true);
+    assert.equal((await call('set_ready', ...seat(b), true)).phase, 'live');
+    await call('set_clips', ...seat(b), false);
+    assert.equal(get(await sync(a), b).clips, false);
   },
   async 'phones cannot reach tables, secrets or helpers'() {
     const [a, b] = await match();

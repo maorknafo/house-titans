@@ -1,7 +1,9 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { clamp, smooth, Spring } from '../spring';
+import type { Kit } from '../weapons/kit';
 import type { Model } from '../weapons/models';
+import { armour, type Slot, type Wear } from './armour';
 import type { World } from './world';
 
 /** People by seat in the room. Each has a colour, used for the name above them and in the score. */
@@ -9,6 +11,8 @@ export const PEOPLE = ['red', 'green', 'blue', 'purple', 'vest', 'stripes'] as c
 export const COLORS = ['#ff6a55', '#4fd6a0', '#5aa8ff', '#c88bff', '#f2c14e', '#e9e4d6'];
 const BASE = './house/people/';
 const RUN = 2.35;
+/** Weapons are drawn larger in the armoury than they are held here. */
+const GUN = 0.44;
 
 interface Move { at: number; frames: number; step: number; length: number }
 interface Moves { bones: string[]; moves: Record<'idle' | 'walk' | 'run' | 'crouch', Move>; bin: ArrayBuffer }
@@ -88,7 +92,16 @@ export class Person {
   private since = 9000;
   private readonly hands: Record<'L' | 'R', { grip: THREE.Quaternion }> = { L: { grip: new THREE.Quaternion() }, R: { grip: new THREE.Quaternion() } };
 
-  constructor(private readonly world: World, readonly look: (typeof PEOPLE)[number], private readonly gun: Model) {
+  /** Where armour sits on each bone, learned while the person stands as they were made. */
+  private readonly slots = new Map<Slot, { bone: THREE.Object3D; at: THREE.Matrix4 }>();
+  private worn: Wear = 'none';
+  private readonly gear: THREE.Object3D[] = [];
+  private readonly gearTrash: { dispose(): void }[] = [];
+  private readonly gunTrash: { dispose(): void }[] = [];
+  private readonly hair: THREE.Object3D[] = [];
+  private ready = false;
+
+  constructor(private readonly world: World, readonly look: (typeof PEOPLE)[number], private gun: Model) {
     this.root.add(this.body);
     this.body.rotation.y = Math.PI;
     const g = new THREE.PlaneGeometry(1.25, 1.25).rotateX(-Math.PI / 2);
@@ -102,7 +115,7 @@ export class Person {
     this.shade.renderOrder = 1;
     this.root.add(this.shade);
     this.garbage.push(g, m);
-    gun.scale.setScalar(0.44);
+    gun.scale.setScalar(GUN);
     this.root.add(gun);
     this.root.visible = false;
   }
@@ -135,6 +148,7 @@ export class Person {
       if (hair) {
         m.alphaTest = 0.45;
         m.alphaToCoverage = true;
+        this.hair.push(o);
       }
       this.solid.push(o);
       jobs.push(texture(part, 'color').then((t) => (m.map = t)));
@@ -155,16 +169,94 @@ export class Person {
       this.rest.push(b.quaternion.clone());
     }
     this.learnHands();
-    this.gun.traverse((o) => {
+    this.learnSlots();
+    this.dressAll(this.gun, this.gunTrash);
+    this.ready = true;
+  }
+
+  /** Gives things made for the armoury the light of the house. */
+  private dressAll(top: THREE.Object3D, trash: { dispose(): void }[]) {
+    top.traverse((o) => {
       if (!(o instanceof THREE.Mesh)) return;
       if (!(o.material instanceof THREE.Material) || !o.material.transparent) this.solid.push(o);
+      trash.push(o.geometry);
       if (!(o.material instanceof THREE.MeshStandardMaterial)) return;
       const m = o.material.clone();
       this.world.dress(m, { ...this.room, glow: { value: 0 }, flash: this.flash, flashAt: this.flashAt });
+      m.envMap = this.world.envs[Math.max(0, this.inRoom)];
       o.material = m;
       this.mats.push(m);
-      this.garbage.push(m);
+      trash.push(m);
     });
+  }
+  private undress(top: THREE.Object3D[], trash: { dispose(): void }[]) {
+    for (const o of top) {
+      o.removeFromParent();
+      o.traverse((c) => {
+        const i = this.solid.indexOf(c as THREE.Mesh);
+        if (i >= 0) this.solid.splice(i, 1);
+      });
+    }
+    for (const d of trash) {
+      const i = this.mats.indexOf(d as THREE.MeshStandardMaterial);
+      if (i >= 0) this.mats.splice(i, 1);
+      d.dispose();
+    }
+    trash.length = 0;
+  }
+
+  /** Takes another weapon in hand. */
+  hold(gun: Model) {
+    this.undress([this.gun], this.gunTrash);
+    this.drop.on = false;
+    this.gun = gun;
+    gun.scale.setScalar(GUN);
+    this.root.add(gun);
+    if (this.ready) this.dressAll(gun, this.gunTrash);
+  }
+
+  /** Puts armour on, or takes it off. */
+  wear(what: Wear, kit: Kit) {
+    if (what === this.worn || !this.ready) return;
+    this.worn = what;
+    this.undress(this.gear.splice(0), this.gearTrash);
+    for (const [slot, piece] of Object.entries(armour(what, kit)) as [Slot, THREE.Object3D][]) {
+      const { bone, at } = this.slots.get(slot)!;
+      const g = new THREE.Group();
+      g.matrixAutoUpdate = false;
+      g.matrix.copy(at);
+      g.add(piece);
+      bone.add(g);
+      this.dressAll(g, this.gearTrash);
+      this.gear.push(g);
+    }
+    for (const h of this.hair) h.visible = what !== 'titan';
+    // The one everybody hunts stands out in a room, and still fits through its doors.
+    this.root.scale.setScalar(what === 'titan' ? 1.06 : 1);
+  }
+
+  private learnSlots() {
+    const at = (n: string) => this.named[n].getWorldPosition(new THREE.Vector3());
+    const ahead = new THREE.Vector3(0, 0, -1);
+    const add = (slot: Slot, bone: string, from: THREE.Vector3, up: THREE.Vector3) => {
+      const y = up.normalize();
+      const z = ahead.clone().addScaledVector(y, -ahead.dot(y)).normalize();
+      const world = new THREE.Matrix4().makeBasis(new THREE.Vector3().crossVectors(y, z), y, z).setPosition(from);
+      const b = this.named[bone];
+      this.slots.set(slot, { bone: b, at: b.matrixWorld.clone().invert().multiply(world) });
+    };
+    const Up = () => new THREE.Vector3(0, 1, 0);
+    const head = at('Head');
+    add('head', 'Head', head.clone().add(new THREE.Vector3(0, 0.095 * this.tall, -0.02)), Up());
+    const chest = at('Spine2');
+    add('chest', 'Spine2', new THREE.Vector3(0, 1.27 * this.tall, chest.z), Up());
+    add('waist', 'Spine1', new THREE.Vector3(0, 1.06 * this.tall, at('Spine1').z), Up());
+    add('hips', 'Pelvis', at('Pelvis'), Up());
+    for (const s of ['L', 'R'] as const) for (const [a, b] of [['UpperArm', 'Forearm'], ['Forearm', 'Hand'], ['Thigh', 'Calf'], ['Calf', 'Foot']] as const) {
+      const from = at(`${s}_${a}`);
+      add(`${s}_${a}` as Slot, `${s}_${a}`, from, from.clone().sub(at(`${s}_${b}`)));
+    }
+    for (const s of ['L', 'R'] as const) add(`${s}_Foot`, `${s}_Foot`, at(`${s}_Foot`), Up());
   }
 
   /** Finds out how the hands are built: which way the fingers point and where the palm looks. */
@@ -545,6 +637,6 @@ export class Person {
 
   dispose() {
     this.root.removeFromParent();
-    this.garbage.splice(0).forEach((g) => g.dispose());
+    for (const g of [this.garbage, this.gunTrash, this.gearTrash]) g.splice(0).forEach((d) => d.dispose());
   }
 }

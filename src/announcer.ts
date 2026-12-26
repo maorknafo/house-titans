@@ -1,4 +1,5 @@
 import { lang } from './i18n';
+import type { HitEvent } from './net';
 import lines from './lines.json';
 import { prefs } from './prefs';
 import { duck, sfx } from './sound';
@@ -74,4 +75,27 @@ export function hush() {
   until = 0;
   duck(false);
   document.getElementById('caption')!.textContent = '';
+}
+
+/** What the announcer makes of each elimination, told from this player's point of view. */
+export class Story {
+  spree = 0;
+  nemesis = '';
+  reset() {
+    this.spree = 0;
+    this.nemesis = '';
+  }
+  tell(h: HitEvent, me: string): Line | undefined {
+    let line: Line | undefined;
+    if (h.by === me) {
+      this.spree++;
+      if (this.nemesis === h.target) {
+        line = 'revenge';
+        this.nemesis = '';
+      } else if (this.spree >= 2) line = this.spree === 2 ? 'streak2' : 'streak3';
+    } else if (h.target === me) this.reset();
+    if (h.target === me) this.nemesis = h.by;
+    if (h.was === 'hunter' && h.state.players.filter((p) => p.role === 'hunter').length === 1) line = 'lastHunter';
+    return line;
+  }
 }

@@ -6,6 +6,10 @@ import { makeModel, type Model, type WeaponId } from './models';
 /** Weapons a player can choose. The Titan's own cannon is handed out by its role. */
 export type OwnWeapon = Exclude<WeaponId, 'siege'>;
 export const WEAPONS: OwnWeapon[] = ['pulse', 'plasma', 'rail'];
+/** Damage and pace in the house of characters, as in supabase/rules.sql. With the camera all three are equal. */
+export const ARMS: Record<OwnWeapon, { damage: number; cooldownMs: number }> = {
+  pulse: { damage: 20, cooldownMs: 500 }, plasma: { damage: 34, cooldownMs: 900 }, rail: { damage: 50, cooldownMs: 1500 },
+};
 
 const DEPTH = 2.05;
 const LOWER_MS = 170;
@@ -15,7 +19,7 @@ export interface Point { x: number; y: number }
 type View = 'hand' | 'inspect';
 
 /**
- * Holds and animates the current weapon. Purely visual: the three weapons share the same stats,
+ * Holds and animates the current weapon. Purely visual: with the camera the three weapons share the same stats,
  * and heat never blocks a shot.
  */
 export class Rig {

@@ -2,6 +2,7 @@ import { RealtimeClient } from '@supabase/realtime-js';
 import type { RoomName } from './stations';
 import { myTag } from './rivals';
 import type { Tone } from './shirt';
+import type { OwnWeapon } from './weapons/rig';
 
 const URL_BASE = import.meta.env.VITE_SUPABASE_URL as string;
 const KEY = import.meta.env.VITE_SUPABASE_KEY as string;
@@ -13,7 +14,7 @@ export interface Player {
   /** `tag`: anonymous id of the phone. `title`: number of the title worn after a loss, until the next round. */
   id: string; slot: number; tag: string | null; title: number | null; name: string; ready: boolean; online: boolean;
   hits: number; elims: number; shots: number; health: number;
-  role: Role; full: number; damage: number; cooldownMs: number; shirt: Tone | null;
+  role: Role; weapon: OwnWeapon; full: number; damage: number; cooldownMs: number; shirt: Tone | null;
   /** The next hit is stronger; `damage` already includes it. */
   charged: boolean;
   /** Agreed to highlight clips. */
@@ -29,6 +30,8 @@ export interface GameEvent { kind: 'blackout' | 'lava'; startsIn: number; endsIn
 export interface RoomState {
   /** Number of the random house, or null for a round in a real house with the camera. */
   house: number | null;
+  /** In a random house, three or more may fight everyone for themselves. */
+  free: boolean;
   code: string; phase: 'lobby' | 'live' | 'over'; startsIn: number | null; endsIn: number | null; at: number;
   /** Three or more players hunt a Titan; two fight a duel. */
   mode: 'duel' | 'hunt'; maxPlayers: number; outMs: number;
@@ -202,6 +205,15 @@ export class Room {
 
   async house(no: number) {
     this.accept(await rpc<RoomState>('set_house', { ...this.auth(), p_house: no }));
+  }
+
+  /** Tells the others, and the server, which weapon this player holds. */
+  async arm(weapon: OwnWeapon) {
+    this.accept(await rpc<RoomState>('set_weapon', { ...this.auth(), p_weapon: weapon }));
+  }
+
+  async free(on: boolean) {
+    this.accept(await rpc<RoomState>('set_free', { ...this.auth(), p_free: on }));
   }
 
   /** Says where this player is, and hears where the others are. */

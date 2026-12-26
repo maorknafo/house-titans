@@ -4,6 +4,8 @@ import fs from 'node:fs';
 import pg from 'pg';
 import { design } from '../src/house/layout.ts';
 import { Sight } from '../src/house/sight.ts';
+// The numbers the phones show, read without loading the 3D code around them.
+const ARMS = new Function(`return ${fs.readFileSync('src/weapons/rig.ts', 'utf8').match(/ ARMS[^=]*= (\{[^;]*\});/)[1]}`)();
 
 if (!['localhost', '127.0.0.1'].includes(new URL(process.env.DATABASE_URL).hostname)) throw new Error('Local databases only: this test drops schemas.');
 const db = new pg.Client({ connectionString: process.env.DATABASE_URL });
@@ -83,6 +85,8 @@ const rooms = design(55, rules).rooms;
 const where = [a, b, c].map((s) => rooms.findIndex((r) => { const [x, z] = at[s.player].at; return x > r.area[0] && x < r.area[1] && z > r.area[2] && z < r.area[3]; }));
 assert.equal(new Set(where).size, 3); assert.ok(!where.includes(4));
 ok('everyone starts in a different room');
+const { arms } = await one('select game.rules()');
+for (const id of Object.keys(ARMS)) assert.deepEqual(arms[id], ARMS[id]);
 const J = Object.fromEntries([a, b, c].map((s) => [s.player, at[s.player].jump]));
 const shot = (s, target, x, z, dir) => call('house_shoot', ...seat(s), target?.player ?? null, x, z, dir, [0, 1, 0]);
 assert.equal((await shot(a, b, 1, -1, [0, 0, -1])).reason, 'not_live');

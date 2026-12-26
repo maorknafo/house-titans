@@ -5,7 +5,7 @@ import { onLook, PersonDetector, type Seen } from './detector';
 import { Effects } from './fx';
 import { type Box, under } from './geometry';
 import { banner } from './banner';
-import { announce, hush, type Line, unlockVoice } from './announcer';
+import { announce, hush, type Line, Story, unlockVoice } from './announcer';
 import { accuracy, type Clocks, clocks, outcome, renderHud, renderResults, showTask, tally, tickHud, titleOf } from './hud';
 import { type HitEvent, NetError, type Player, Room, type RoomState } from './net';
 import type { Hangar } from './home/hangar';
@@ -23,7 +23,7 @@ import { forgetRivals, record, rivalOf, rivals } from './rivals';
 import { type Card, CARD_S, drawCard } from './card';
 import { canEncode, Recorder } from './clips';
 import type { WeaponId } from './weapons/models';
-import { type OwnWeapon, Rig, WEAPONS } from './weapons/rig';
+import { ARMS, type OwnWeapon, Rig, WEAPONS } from './weapons/rig';
 
 const $ = <T extends Element = HTMLElement>(id: string) => document.getElementById(id) as unknown as T;
 const screens = ['home', 'house', 'lobby', 'perms', 'game', 'error'].map((id) => $(id));
@@ -82,9 +82,7 @@ let lastShot = -Infinity;
 let messageUntil = 0;
 let streak = 0;
 let streakAt = 0;
-/** Eliminations since this player was last out, and who took them out. */
-let spree = 0;
-let nemesis = '';
+const story = new Story();
 let rate = 0;
 let lastDetect = 0;
 let lastFrame = 0;
@@ -345,8 +343,7 @@ room.onState = (s) => {
   if (s.house !== null) {
     state = s;
     match?.state(s);
-    // Another house was chosen, or the round is over and the next one is ready to be built.
-    if (!$('house').hidden && s.house !== houseNo) void openHouse(s.house);
+    moveOn();
     return;
   }
   const before = state?.players ?? [];
@@ -376,6 +373,10 @@ room.onState = (s) => {
   if (gone && mode !== 'over') say(t('leftRoom', gone.name), '', 2200);
   renderCheck();
 };
+/** Another house was chosen, or the round is over and the next one can be built. A last blow is watched to its end first. */
+function moveOn() {
+  if (state?.house && !$('house').hidden && state.house !== houseNo && !match?.watching) void openHouse(state.house);
+}
 room.onHit = (h) => (state?.house ? match?.hit(h) : onHit(h));
 room.onLink = (ok) => {
   $('link').toggleAttribute('hidden', ok);
@@ -840,8 +841,7 @@ function startCountdown(ms: number) {
   hush();
   forgetClip();
   $<HTMLDialogElement>('clipSheet').close();
-  spree = 0;
-  nemesis = '';
+  story.reset();
   sideSaid = false;
   streak = lastSecond = atStation = 0;
   heard = -1;
@@ -953,21 +953,9 @@ async function shoot() {
 /** Whether the winning side was already announced at the last blow. */
 let sideSaid = false;
 
-/** What the announcer makes of an elimination, told from this player's point of view. */
 function call(h: HitEvent) {
-  let line: Line | undefined;
-  recorder.mark(h.by === room.me ? (nemesis === h.target ? 7 : 5) + Math.min(spree, 2) * 1.5 : h.target === room.me ? 3 : 1);
-  if (h.by === room.me) {
-    spree++;
-    if (nemesis === h.target) {
-      line = 'revenge';
-      nemesis = '';
-    } else if (spree >= 2) line = spree === 2 ? 'streak2' : 'streak3';
-  } else if (h.target === room.me) {
-    spree = 0;
-    nemesis = h.by;
-  }
-  if (h.was === 'hunter' && h.state.players.filter((p) => p.role === 'hunter').length === 1) line = 'lastHunter';
+  recorder.mark(h.by === room.me ? (story.nemesis === h.target ? 7 : 5) + Math.min(story.spree, 2) * 1.5 : h.target === room.me ? 3 : 1);
+  const line = story.tell(h, room.me);
   if (line) announce(line, 450);
 }
 
@@ -1033,7 +1021,7 @@ function resize() {
   }
 }
 
-// ---------- Weapons (cosmetic: identical stats) ----------
+// ---------- Weapons (with the camera cosmetic: identical stats) ----------
 
 const ICONS: Record<WeaponId, string> = {
   pulse: 'M4 12h12l3-4h26l3 5v7H34l-3 0-2 11h-8l2-11h-7l-3-4H4z',
@@ -1054,6 +1042,8 @@ try {
 function nameWeapon(id: OwnWeapon) {
   $('weaponTitle').textContent = t(id);
   $('weaponLine').textContent = t(`${id}Line`);
+  const { damage, cooldownMs } = ARMS[id];
+  $('weaponSheet').querySelector('.fine')!.textContent = $('house').hidden ? t('weaponHint') : t('armHits', Math.ceil(100 / damage), cooldownMs / 1000);
 }
 
 function pick(id: OwnWeapon) {
@@ -1064,7 +1054,8 @@ function pick(id: OwnWeapon) {
   document.querySelectorAll<HTMLButtonElement>('#picker button').forEach((b) => b.setAttribute('aria-pressed', String(b.value === id)));
   $('swap').innerHTML = `<svg viewBox="0 0 52 34"><path d="${ICONS[id]}"/></svg>`;
   nameWeapon(id);
-  for (const e of ['weapon', 'lobbyWeapon']) $(e).querySelector('path')!.setAttribute('d', ICONS[id]);
+  match?.arm();
+  for (const e of ['weapon', 'lobbyWeapon', 'partyWeapon', 'endWeapon']) $(e).querySelector('path')!.setAttribute('d', ICONS[id]);
   try {
     localStorage.setItem('house-titans-weapon', id);
   } catch { /* storage unavailable */ }
@@ -1125,6 +1116,7 @@ async function joinHouse() {
     const { Match } = await import('./house/match');
     match ??= new Match(room);
     match.weapon = () => chosen;
+    match.onWatched = moveOn;
     if ('__house' in window) Object.assign(window, { __match: match });
   }
   if (job !== houseJob || !walk?.body || !state?.house) return;
@@ -1460,6 +1452,8 @@ function openSheet(id: 'consentSheet' | 'clipSheet' | 'rivalSheet' | 'joinSheet'
   }
   if (id !== 'weaponSheet') return;
   hangar?.pause();
+  walk?.pause();
+  nameWeapon(chosen);
   rig?.mount($('armory'), 'inspect');
   resize();
   spinArmory();
@@ -1467,6 +1461,7 @@ function openSheet(id: 'consentSheet' | 'clipSheet' | 'rivalSheet' | 'joinSheet'
 document.querySelectorAll<HTMLDialogElement>('dialog').forEach((d) => {
   d.addEventListener('close', () => {
     if (!$('home').hidden && d.id === 'weaponSheet') hangar?.play(false);
+    if (d.id === 'weaponSheet') walk?.play();
   });
   // A tap on the darkened area closes the sheet.
   d.addEventListener('click', (e) => (e.target === d || (e.target as Element).classList.contains('shut')) && d.close());
@@ -1475,7 +1470,7 @@ document.querySelectorAll<HTMLDialogElement>('dialog').forEach((d) => {
 const joinName = $<HTMLInputElement>('joinName');
 joinName.addEventListener('input', () => (nameInput.value = joinName.value));
 $('openJoin').addEventListener('click', () => openSheet('joinSheet'));
-for (const id of ['weapon', 'lobbyWeapon']) $(id).addEventListener('click', () => openSheet('weaponSheet'));
+for (const id of ['weapon', 'lobbyWeapon', 'partyWeapon', 'endWeapon']) $(id).addEventListener('click', () => openSheet('weaponSheet'));
 $('openStations').addEventListener('click', () => {
   $('stationNote').textContent = '';
   openSheet('stationSheet');

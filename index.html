@@ -133,6 +133,7 @@
   <button id="installNow" class="plate" data-t="installNow" hidden></button>
 </dialog>
 
+<p id="caption"></p>
 <main id="house" class="screen" hidden>
   <button id="houseExit" class="shut" data-label="houseExit"></button>
   <p id="houseStats" dir="ltr"></p>
@@ -140,19 +141,21 @@
   <svg id="houseAim" viewBox="-40 -40 80 80" aria-hidden="true"><path d="M0-22V-9M0 22V9M-22 0H-9M22 0H9"/><circle r="2.4"/></svg>
   <div id="houseRed" aria-hidden="true"></div>
   <svg id="houseHurt" viewBox="-100 -100 200 200" aria-hidden="true"><path d="M-46-78A90 90 0 0 1 46-78L36-62A72 72 0 0 0-36-62Z"/></svg>
-  <div id="houseTop"><p id="houseClock" dir="ltr">3:00</p><ol id="houseScore"></ol></div>
+  <div id="houseTop"><p id="houseClock" dir="ltr">3:00</p><div id="houseTitan"><p><span id="houseTitanName"></span><b id="houseTitanHealth"></b></p><span><i id="houseTitanIn"></i></span></div><ol id="houseScore"></ol></div>
   <ol id="houseFeed" aria-live="polite"></ol>
   <p id="houseNote" role="status"></p>
   <p id="houseBig" aria-live="assertive"></p>
   <div id="houseLife"><p id="houseSafe"></p><b id="houseHealth">100</b><span><i id="houseBarIn"></i></span></div>
-  <div id="houseFire" role="button" data-label="fire"><svg viewBox="0 0 60 60" aria-hidden="true"><circle cx="30" cy="30" r="13"/><path d="M30 4V17M30 43V56M4 30H17M43 30H56"/></svg></div>
-  <section id="houseOut" aria-live="assertive"><h2 data-t="outTitle"></h2><p data-t="houseOutText"></p><b id="houseOutLeft"></b></section>
+  <div id="houseFire" role="button" data-label="fire"><svg viewBox="0 0 60 60" aria-hidden="true"><circle cx="30" cy="30" r="13"/><path d="M30 4V17M30 43V56M4 30H17M43 30H56"/><circle id="houseLoadRing" cx="30" cy="30" r="28" pathLength="100"/></svg></div>
+  <section id="houseRole"><h2 id="houseRoleTitle"></h2><p id="houseRoleText"></p></section>
+  <section id="houseOut" aria-live="assertive"><h2 id="houseOutTitle"></h2><p data-t="houseOutText"></p><b id="houseOutLeft"></b></section>
   <button id="housePlay" class="plate" data-t="housePlay"></button>
   <section id="houseParty">
     <div class="who"><p id="partyCode" dir="ltr" data-label="roomCode"></p><button id="partyInvite" class="second" data-t="invite"></button></div>
     <ol id="partyList"></ol>
+    <div id="partyMode" role="group"><button id="modeHunt" data-t="modeHunt"></button><button id="modeFree" data-t="modeFree"></button></div>
     <p id="partyNote" role="status"></p>
-    <button id="partyReady" class="plate"></button>
+    <div class="go"><button id="partyWeapon" class="second" data-label="weapon" aria-haspopup="dialog"><svg viewBox="0 0 52 34" aria-hidden="true"><path/></svg></button><button id="partyReady" class="plate"></button></div>
   </section>
   <p id="houseHint" data-t="houseHint"></p>
   <div id="stick" aria-hidden="true"><i></i></div>
@@ -160,8 +163,8 @@
   <section id="houseEnd">
     <h2 id="endTitle"></h2><p id="endWho"></p>
     <ol id="endList"></ol>
-    <p id="endCrown"></p><p id="endNote" role="status"></p>
-    <button id="endReady" class="plate"></button><button id="endLeave" class="quiet" data-t="leave"></button>
+    <p id="endHead"></p><p id="endCrown"></p><p id="endNote" role="status"></p>
+    <div class="go"><button id="endWeapon" class="second" data-label="weapon" aria-haspopup="dialog"><svg viewBox="0 0 52 34" aria-hidden="true"><path/></svg></button><button id="endReady" class="plate"></button></div><button id="endLeave" class="quiet" data-t="leave"></button>
   </section>
 </main>
 
@@ -222,7 +225,6 @@
   <p id="link" role="status" hidden data-t="reconnecting"></p>
   <button id="swap" data-label="swap"></button>
   <p id="big" aria-live="assertive"></p>
-  <p id="caption"></p>
   <section id="check">
     <h2><i id="chip" hidden></i><span id="checkTitle"></span></h2>
     <p id="checkText"></p>

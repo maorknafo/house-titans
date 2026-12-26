@@ -47,6 +47,7 @@ const ok=(v,n)=>{console.log(v?'PASS':'FAIL',n);if(!v)process.exitCode=1};
  if(part!=='fight'){
  await db.query(`update game.rooms set ends_at=clock_timestamp()+interval '1 second' where code=$1`,[code]);
  await both(p=>wait(p,()=>document.getElementById('house').dataset.phase==='over'));ok(/ניצחון|ניצח/.test(await A.textContent('#endTitle'))&&await B.evaluate(()=>document.getElementById('houseEnd').className)==='lose','both see the result: '+await A.textContent('#endTitle')+' / '+await B.textContent('#endTitle'));
+ ok(await A.textContent('#endHead')==='המאזן שלך מול Bar10'&&/01$/.test(await B.textContent('#endHead')),'each phone keeps the record of the rivalry: '+await A.textContent('#endHead'));ok(/נקמה/.test(await B.textContent('#endReady'))||/%/.test(await B.textContent('#endReady')),'the loser is offered revenge');
  if(D)await A.screenshot({path:D+'/f_end.png'});
  await both(p=>wait(p,()=>window.__walk?.body&&window.__walk.world.layout.no!==900&&!document.getElementById('endReady').disabled));const no=await A.evaluate(()=>window.__walk.world.layout.no);ok(no===await B.evaluate(()=>window.__walk.world.layout.no),'the next house is ready for both: '+no);
  await both(p=>p.tap('#endReady'));await both(p=>wait(p,()=>document.getElementById('house').dataset.phase==='live'));ok(await A.evaluate(()=>window.__walk.arena.guests.size===1&&window.__walk.arena.everyoneHere),'another round begins there');

@@ -1,23 +1,30 @@
+import { announce, hush, type Line, Story } from '../announcer';
+import { banner } from '../banner';
 import { buzz } from '../device';
-import { accuracy, type Clocks, clocks, outcome, titleOf } from '../hud';
+import { accuracy, type Clocks, clocks, outcome, tally, titleOf } from '../hud';
 import { t } from '../i18n';
 import type { HitEvent, NetError, Player, Room, RoomState } from '../net';
 import { prefs } from '../prefs';
+import { record, rivalOf } from '../rivals';
 import { sfx } from '../sound';
 import type { OwnWeapon } from '../weapons/rig';
-import { Arena } from './arena';
+import { allied, Arena, roleIn, weaponIn } from './arena';
 import { Link } from './link';
 import { COLORS } from './people';
 import type { Walk } from './walk';
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 const JITTER_MS = 60;
+/** How long the last blow of a hunt is watched before the results. */
+const WATCH_MS = 2600;
 type Phase = 'alone' | 'lobby' | 'count' | 'live' | 'over';
 
 /** A round between friends in a random house: what the screen shows, and what happens when. The server decides. */
 export class Match {
   /** Set by the page, which owns the room and the houses. */
   weapon: () => OwnWeapon = () => 'pulse';
+  /** The last blow was watched to its end. */
+  onWatched: () => void = () => {};
   private s: RoomState | null = null;
   private walk: Walk | null = null;
   private arena: Arena | null = null;
@@ -36,10 +43,18 @@ export class Match {
   private wasOut = false;
   private busy = false;
   private loading = 0;
+  private readonly story = new Story();
+  private ending = 0;
+  /** The winning side was announced at the last blow. */
+  private watched = false;
+  /** Set while the server hears about another weapon or another way to play. */
+  private arming = false;
 
   constructor(private readonly room: Room) {
     $('partyReady').addEventListener('click', () => void this.ready());
     $('endReady').addEventListener('click', () => void this.ready());
+    $('modeHunt').addEventListener('click', () => void this.mode(false));
+    $('modeFree').addEventListener('click', () => void this.mode(true));
     window.setInterval(() => this.tick(), 100);
   }
 
@@ -51,6 +66,23 @@ export class Match {
   }
   private color(p: Player) {
     return COLORS[(p.slot - 1) % COLORS.length];
+  }
+  private get hunting() {
+    return !!this.s && this.s.mode === 'hunt';
+  }
+  /** In a hunt only the side matters: cyan for this player's own, orange for the others. */
+  private side(s: RoomState, p: Player) {
+    const me = s.players.find((q) => q.id === this.room.me);
+    return s.mode === 'hunt' && s.phase !== 'lobby' && me ? (p === me || allied(s, me, p) ? 'var(--charge)' : 'var(--signal)') : this.color(p);
+  }
+  /** What this player holds now. */
+  private get weaponNow() {
+    const { s, me } = this;
+    return s && me && roleIn(s, me) === 'titan' ? weaponIn(s, me) : this.weapon();
+  }
+  /** The end of a hunt is on screen, and the house must stay. */
+  get watching() {
+    return !!this.ending;
   }
   private get out() {
     return this.phase === 'live' && !!this.clock && performance.now() < (this.clock.out[this.room.me] ?? 0);
@@ -75,7 +107,8 @@ export class Match {
     arena.onAim = (on) => $('houseAim').classList.toggle('on', on && this.phase === 'live');
     arena.onTrigger = () => void this.shoot();
     arena.onReady = () => this.render();
-    arena.set(this.s.players, this.room.me);
+    arena.set(this.s, this.room.me);
+    walk.hold(this.weaponNow);
     if (this.pending) this.put();
     this.follow();
   }
@@ -110,12 +143,60 @@ export class Match {
   }
 
   state(s: RoomState) {
+    const before = this.s;
     this.s = s;
     // The last look at a round is its result. A new house may already be on the way.
     if (s.phase === 'over') this.ended = s;
+    const early = !!this.clock && this.clock.end - performance.now() > 400;
     this.clock = clocks(s);
-    this.arena?.set(s.players, this.room.me);
+    // A hunt decided by a hit: everyone sees the fall before the results.
+    if (this.phase === 'live' && !this.ending && s.phase === 'over' && s.mode === 'hunt' && before?.phase === 'live' && early) this.lastBlow(s);
+    this.arena?.set(s, this.room.me);
+    this.arm();
     this.follow();
+  }
+
+  /** The weapon in hand follows the choice and the role, and the others are told. */
+  arm() {
+    const { s, me } = this;
+    if (!s || !me) return;
+    this.walk?.hold(this.weaponNow);
+    if (this.arming || s.phase === 'live' || me.weapon === this.weapon()) return;
+    this.arming = true;
+    void this.room.arm(this.weapon()).catch(() => {}).then(() => {
+      this.arming = false;
+      // Changed again in the meantime.
+      if (this.s?.phase !== 'live' && this.me && this.me.weapon !== this.weapon()) window.setTimeout(() => this.arm(), 1500);
+    });
+  }
+
+  private async mode(free: boolean) {
+    if (this.busy || !this.s || this.s.free === free) return;
+    this.busy = true;
+    try {
+      await this.room.free(free);
+      sfx.slide();
+    } catch {
+      this.note(t('noLink'));
+    } finally {
+      this.busy = false;
+    }
+  }
+
+  private lastBlow(s: RoomState) {
+    this.watched = true;
+    const fell = s.side === 'hunters';
+    const titan = s.players.find((p) => p.role === 'titan');
+    if (fell && titan) this.arena?.burst(titan.id);
+    announce(fell ? 'titanDown' : 'titanRules', 250);
+    sfx.eliminate();
+    buzz([60, 40, 260]);
+    banner($('house'), t(fell ? 'titanDown' : 'allFell'), '');
+    this.ending = window.setTimeout(() => {
+      this.ending = 0;
+      this.follow();
+      this.onWatched();
+    }, WATCH_MS);
   }
 
   leave() {
@@ -125,6 +206,10 @@ export class Match {
     if (this.walk) this.walk.arena = null;
     this.arena = this.walk = this.s = this.ended = this.clock = this.pending = null;
     this.phase = 'alone';
+    clearTimeout(this.ending);
+    this.ending = 0;
+    hush();
+    $('house').querySelector('.banner')?.remove();
     this.lastShot = -1e9;
     this.render();
   }
@@ -133,9 +218,12 @@ export class Match {
   private follow() {
     const { s } = this;
     if (!s) return;
+    if (this.ending) return this.tick();
     const now = performance.now();
-    const next: Phase = s.phase === 'live' ? (this.clock!.start > now + 30 ? 'count' : 'live') : s.phase === 'over' ? 'over' : this.phase === 'over' ? 'over' : 'lobby';
+    let next: Phase = s.phase === 'live' ? (this.clock!.start > now + 30 ? 'count' : 'live') : s.phase === 'over' ? 'over' : this.phase === 'over' ? 'over' : 'lobby';
     const was = this.phase;
+    // The clock itself opens the round, with everything that belongs to it.
+    if (was === 'count' && next === 'live') next = 'count';
     this.phase = next;
     if (next !== was) {
       this.second = -1;
@@ -144,11 +232,25 @@ export class Match {
       if (next === 'count') {
         this.ended = null;
         $('houseFeed').replaceChildren();
+        $('house').querySelector('.banner')?.remove();
+        this.story.reset();
+        hush();
+        $<HTMLDialogElement>('weaponSheet').close();
         sfx.giant();
+        if (this.me?.role === 'titan') buzz([200, 80, 200]);
       }
       if (next === 'over' && this.ended && (was === 'live' || was === 'count')) {
         const me = this.ended.players.find((p) => p.id === this.room.me);
-        if (me) sfx.over(outcome(this.ended, me));
+        if (me) {
+          const how = outcome(this.ended, me);
+          sfx.over(how);
+          const verdict: Line = how === 'win' ? 'victory' : how === 'lose' ? 'defeat' : 'draw';
+          announce(this.ended.mode === 'hunt' && !this.watched ? (this.ended.side === 'hunters' ? 'titanDown' : 'titanRules') : verdict, 700);
+          // A rivalry is between two.
+          const [foe, more] = this.ended.players.filter((p) => p !== me);
+          if (foe && !more && this.ended.mode === 'duel') record(`${me.id}/${this.ended.round}`, foe.tag, foe.name, how);
+        }
+        this.watched = false;
         buzz([80, 60, 160]);
       }
     }
@@ -166,6 +268,7 @@ export class Match {
       this.big(t('go'));
       sfx.go();
       buzz([120]);
+      announce(this.hunting ? 'hunt' : s.round % 2 ? 'start' : 'start2', 350);
       this.render();
     }
     const out = this.out;
@@ -180,10 +283,10 @@ export class Match {
         this.render();
       }
     }
-    for (const p of s.players) this.arena?.mood(p.id, this.phase === 'live' && now < clock.out[p.id], this.phase === 'live' && now < clock.safe[p.id]);
+    for (const p of s.players) this.arena?.mood(p.id, this.phase === 'live' && (now < clock.out[p.id] || (this.watching && p.role === 'titan' && !p.health)), this.phase === 'live' && now < clock.safe[p.id]);
     if (walk) {
-      walk.frozen = this.phase === 'count' || this.phase === 'over' || out;
-      walk.down = out;
+      walk.frozen = this.phase === 'count' || this.phase === 'over' || out || this.watching;
+      walk.down = out || (this.watching && this.me?.role === 'titan' && !this.me.health);
     }
     const at = this.phase === 'count' ? clock.start : clock.end;
     const left = Math.max(0, Math.ceil((at - now) / 1000));
@@ -191,7 +294,8 @@ export class Match {
       this.big(String(left));
       sfx.beep();
     }
-    if (this.phase === 'live') {
+    if (this.phase === 'live' && !this.watching) {
+      if (left === 60 && this.second === 61) announce('lastMinute');
       $('houseClock').textContent = `${Math.floor(left / 60)}:${String(left % 60).padStart(2, '0')}`;
       $('houseClock').classList.toggle('last', left <= 10);
       if (left <= 10 && left > 0 && left !== this.second) sfx.beep();
@@ -218,6 +322,7 @@ export class Match {
   private big(text: string) {
     const e = $('houseBig');
     e.textContent = text;
+    e.className = text.length > 5 ? 'long' : '';
     e.getAnimations().forEach((a) => a.cancel());
     e.animate([{ opacity: 0, transform: 'scale(1.6)' }, { opacity: 1, transform: 'none', offset: 0.18 }, { opacity: 1, offset: 0.7 }, { opacity: 0 }], { duration: 950, easing: 'ease-out', fill: 'forwards' });
   }
@@ -233,9 +338,12 @@ export class Match {
   private async shoot() {
     const { clock, me, arena } = this;
     const now = performance.now();
-    if (this.phase !== 'live' || this.out || !clock || !me || !arena || now >= clock.end || now - this.lastShot < me.cooldownMs + JITTER_MS) return;
+    if (this.phase !== 'live' || this.watching || this.out || !clock || !me || !arena || now >= clock.end || now - this.lastShot < me.cooldownMs + JITTER_MS) return;
     this.lastShot = now;
-    const shot = arena.shoot(this.weapon());
+    const weapon = this.weaponNow;
+    const shot = arena.shoot(weapon);
+    $('houseLoadRing').animate([{ strokeDashoffset: 100 }, { strokeDashoffset: 0 }], { duration: me.cooldownMs + JITTER_MS });
+    if (me.cooldownMs > 700) window.setTimeout(() => this.phase === 'live' && !this.out && sfx.ready(weapon), me.cooldownMs);
     const them = shot.target ? this.player(shot.target) : undefined;
     const guarded = !!them && now < clock.safe[them.id];
     if (guarded) {
@@ -245,7 +353,7 @@ export class Match {
       this.streak = now - this.streakAt < 3500 ? this.streak + 1 : 1;
       this.streakAt = now;
       arena.hit(them.id, shot.x, shot.z);
-      sfx.impact(this.streak, this.weapon());
+      sfx.impact(this.streak, weapon);
       buzz([25, 30, 55]);
       this.note(this.streak > 1 ? t('streak', this.streak) : t('hit'), true);
       $('houseAim').animate([{ transform: 'scale(1.35)' }, { transform: 'none' }], 180);
@@ -261,6 +369,10 @@ export class Match {
 
   hit(h: HitEvent) {
     if (this.phase !== 'live') return;
+    if (h.out && h.state.phase === 'live') {
+      const line = this.story.tell(h, this.room.me);
+      if (line) announce(line, 450);
+    }
     const [by, them] = [this.player(h.by), this.player(h.target)];
     const mine = h.by === this.room.me;
     const source = this.arena?.at(h.by);
@@ -269,11 +381,11 @@ export class Match {
       const li = document.createElement('li');
       const name = (p: Player) => {
         const b = document.createElement('b');
-        b.style.color = this.color(p);
+        b.style.color = this.side(h.state, p);
         b.textContent = p.name;
         return b;
       };
-      li.append(name(by), ` ✕ `, name(them));
+      li.append(name(by), ` ✕ `, name(them), h.was === 'hunter' ? ` ${t('nowTitans')}` : '');
       $('houseFeed').append(li);
       while ($('houseFeed').children.length > 3) $('houseFeed').firstElementChild!.remove();
       window.setTimeout(() => li.remove(), 5000);
@@ -281,8 +393,8 @@ export class Match {
     if (mine && h.out) {
       sfx.eliminate();
       buzz([60, 40, 200]);
-      this.big(t('elim'));
-    }
+      if (!this.watching) this.big(t('elim'));
+    } else if (h.out && h.was === 'hunter' && h.target !== this.room.me) sfx.giant();
     if (h.target !== this.room.me) return;
     this.streak = 0;
     sfx.hurt();
@@ -330,11 +442,15 @@ export class Match {
     root.classList.toggle('out', this.out);
     if (!s) return;
     const me = this.me;
+    const hunt = this.hunting;
+    const inRound = phase === 'count' || phase === 'live';
+    root.classList.toggle('hunt', hunt && inRound);
+    root.classList.toggle('titan', hunt && inRound && !!me && me.role !== 'hunter');
     const ready = s.players.filter((p) => p.ready).length;
     const here = this.loading >= 1 && !!this.arena?.everyoneHere;
-    const chip = (p: Player, text: string) => {
+    const chip = (p: Player, text: string, of = s) => {
       const li = document.createElement('li');
-      li.style.setProperty('--c', this.color(p));
+      li.style.setProperty('--c', this.side(of, p));
       li.classList.toggle('me', p.id === me?.id);
       li.classList.toggle('rdy', p.ready);
       const name = document.createElement('span');
@@ -348,14 +464,33 @@ export class Match {
     if (phase === 'lobby') {
       $('partyCode').textContent = s.code;
       $('partyList').replaceChildren(...s.players.map((p) => chip(p, !p.online ? t('offline') : p.ready ? t('ready') : p.title !== null ? titleOf(p) : p.id === me?.id ? t('thisPhone') : t('inRoom'))));
-      $('partyNote').textContent = waiting(t('partyAlone')) || t('partyRule');
+      const foe = s.players.length === 2 ? s.players.find((p) => p !== me) : undefined;
+      const past = rivalOf(foe?.tag);
+      const rule = hunt ? t('houseHunt') : past ? (past.last === 'lose' ? t('owe', past.name) : t('headLine', past.name, past.won, past.lost)) : `${t('partyRule')}${foe ? ` ${t('goalMore')}` : ''}`;
+      $('partyNote').textContent = waiting(t('partyAlone')) || rule;
+      $('partyNote').classList.toggle('past', !!past && !ready);
+      $('partyMode').hidden = s.players.length < 3;
+      $('modeHunt').setAttribute('aria-pressed', String(!s.free));
+      $('modeFree').setAttribute('aria-pressed', String(s.free));
       const b = $<HTMLButtonElement>('partyReady');
       b.hidden = s.players.length < 2;
       b.disabled = !here && !me?.ready;
       b.textContent = t(me?.ready ? 'notReady' : 'imReady');
     }
     if (phase === 'count' || phase === 'live') {
-      $('houseScore').replaceChildren(...[...s.players].sort((a, b) => b.elims - a.elims || a.slot - b.slot).map((p) => chip(p, String(p.elims))));
+      const titan = hunt ? s.players.find((p) => p.role === 'titan') : undefined;
+      if (titan) {
+        $('houseTitanName').textContent = titan === me ? t('beTitan') : t('titanIs', titan.name);
+        $('houseTitanHealth').textContent = String(titan.health);
+        $('houseTitanIn').style.transform = `scaleX(${titan.health / titan.full})`;
+        $('houseRole').className = titan === me ? 'titan' : '';
+        $('houseRoleTitle').textContent = titan === me ? t('beTitan') : t('beHunter', titan.name);
+        $('houseRoleText').textContent = t(titan === me ? 'beTitanText' : 'beHunterText');
+      }
+      $('houseOutTitle').textContent = t(me?.role === 'minion' ? 'turned' : 'outTitle');
+      // In a hunt health tells who needs help; otherwise eliminations are the score.
+      $('houseScore').replaceChildren(...(hunt ? s.players.filter((p) => p !== titan && p !== me).sort((a, b) => Number(b.role === 'hunter') - Number(a.role === 'hunter') || a.slot - b.slot) : [...s.players].sort((a, b) => b.elims - a.elims || a.slot - b.slot))
+        .map((p) => chip(p, hunt ? (p.health ? String(p.health) : '✕') : String(p.elims))));
     }
     if (phase === 'over' && this.ended) {
       const was = this.ended;
@@ -364,9 +499,15 @@ export class Match {
       $('houseEnd').className = how;
       $('endTitle').textContent = t(how);
       const winner = was.players.find((p) => p.id === was.winner);
-      $('endWho').textContent = winner && winner !== mine ? t('winnerIs', winner.name) : '';
-      $('endList').replaceChildren(...[...was.players].sort((a, b) => b.elims - a.elims || b.hits - a.hits).map((p) => {
-        const li = chip(p, String(p.elims));
+      const hunted = was.mode === 'hunt' ? was.players.find((p) => p.role === 'titan') : undefined;
+      $('endWho').textContent = was.mode === 'hunt' ? `${t(was.side === 'hunters' ? 'titanDown' : was.players.some((p) => p.role === 'hunter') ? 'titanHeld' : 'allFell')}. ${hunted ? t('endHunted', hunted.name) : ''}`
+        : winner && winner !== mine ? t('winnerIs', winner.name) : '';
+      const foe = was.mode === 'duel' && was.players.length === 2 ? was.players.find((p) => p !== mine) : undefined;
+      const past = rivalOf(foe?.tag);
+      $('endHead').hidden = !past;
+      if (past) $('endHead').replaceChildren(t('head', past.name), ...tally(past.won, past.lost));
+      $('endList').replaceChildren(...[...was.players].sort((a, b) => Number(b === hunted) - Number(a === hunted) || b.elims - a.elims || b.hits - a.hits).map((p) => {
+        const li = chip(p, String(p.elims), was);
         const small = document.createElement('small');
         small.textContent = t('vsLine', p.hits, accuracy(p));
         li.append(small);
@@ -379,7 +520,7 @@ export class Match {
       const b = $<HTMLButtonElement>('endReady');
       const alone = s.players.length < 2;
       b.disabled = !alone && !here && !me?.ready;
-      b.textContent = alone ? t('back') : !here ? t('nextHouse', Math.round(Math.min(0.99, this.loading) * 100)) : t(me?.ready ? 'cancel' : 'rematch');
+      b.textContent = alone ? t('back') : !here ? t('nextHouse', Math.round(Math.min(0.99, this.loading) * 100)) : t(me?.ready ? 'cancel' : how === 'lose' && foe ? 'revenge' : 'rematch');
       $('endNote').textContent = waiting(t('leftAll'));
     }
   }

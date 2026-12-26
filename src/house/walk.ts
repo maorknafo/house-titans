@@ -3,7 +3,7 @@ import { prefs } from '../prefs';
 import { sfx } from '../sound';
 import { clamp, Spring } from '../spring';
 import { Kit } from '../weapons/kit';
-import { makeModel } from '../weapons/models';
+import { makeModel, type Model, type WeaponId } from '../weapons/models';
 import type { OwnWeapon } from '../weapons/rig';
 import { Body } from './body';
 import type { Arena } from './arena';
@@ -12,6 +12,8 @@ import { World } from './world';
 const EYE = 1.62;
 const STRIDE = 0.78;
 const STICK = 52;
+/** The bulky ones are held a little further away. */
+const SIZE: Record<WeaponId, number> = { pulse: 1, plasma: 0.74, rail: 0.92, siege: 0.58 };
 
 /** A walk through the house: left thumb moves, the rest of the screen looks around. */
 export class Walk {
@@ -40,7 +42,8 @@ export class Walk {
   private readonly handCam = new THREE.PerspectiveCamera(46, 1, 0.05, 20);
   private readonly holder = new THREE.Group();
   private readonly kit = new Kit();
-  private readonly model;
+  private model: Model;
+  private held: WeaponId;
   private readonly swayX = new Spring(70, 11);
   private readonly swayY = new Spring(70, 11);
   private readonly rest = new THREE.Vector3();
@@ -67,7 +70,7 @@ export class Walk {
     this.renderer.autoClear = false;
     this.ratio = Math.min(devicePixelRatio, lite ? 1.25 : 2);
     this.world = new World(this.renderer);
-    this.model = makeModel(weapon, this.kit);
+    this.model = makeModel((this.held = weapon), this.kit);
     this.holder.add(this.model);
     this.hands.add(this.holder);
     root.prepend(this.renderer.domElement);
@@ -158,6 +161,27 @@ export class Walk {
     this.knockY.push(Math.cos(angle) * 1.3);
   }
 
+  /** Takes another weapon in hand. */
+  hold(id: WeaponId) {
+    if (id === this.held) return;
+    this.held = id;
+    this.model.removeFromParent();
+    this.model.traverse((o) => o instanceof THREE.Mesh && o.geometry.dispose());
+    this.holder.add((this.model = makeModel(id, this.kit)));
+    this.model.onEquip();
+    // It comes up from below.
+    this.back.push(3);
+    this.up.push(-4);
+    sfx.equip(id);
+  }
+
+  /** A blast nearby. */
+  shake(k: number) {
+    if (prefs.lessShake) return;
+    this.knockX.push((Math.random() < 0.5 ? -1 : 1) * 0.9 * k);
+    this.knockY.push(0.9 * k);
+  }
+
   /** The weapon in the player's own hands kicks. */
   kick() {
     this.firedAt = performance.now();
@@ -228,7 +252,7 @@ export class Walk {
     }
     const breath = Math.sin(now / 1150) * 0.005 + Math.sin(now / 2630) * 0.003;
     const h = this.holder;
-    h.scale.setScalar(this.handCam.aspect < 1 ? 0.76 : 0.72);
+    h.scale.setScalar((this.handCam.aspect < 1 ? 0.76 : 0.72) * SIZE[this.held]);
     h.position.set(this.rest.x - this.swayX.x * 0.05 + Math.sin(phase) * 0.014 * b.speed, this.rest.y + breath + this.swayY.x * 0.03 - Math.abs(Math.cos(phase)) * 0.016 * b.speed, this.rest.z);
     h.position.z += this.back.x * 0.55;
     h.position.y -= this.fallen * 0.9;

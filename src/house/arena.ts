@@ -1,10 +1,10 @@
 import * as THREE from 'three';
-import type { Player } from '../net';
+import type { Player, RoomState } from '../net';
 import { from, sfx } from '../sound';
 import { clamp } from '../spring';
 import { Kit } from '../weapons/kit';
-import { makeModel } from '../weapons/models';
-import { type OwnWeapon, WEAPONS } from '../weapons/rig';
+import { makeModel, type WeaponId } from '../weapons/models';
+import type { Wear } from './armour';
 import type { Link, Place } from './link';
 import { Marks } from './marks';
 import { COLORS, PEOPLE, Person } from './people';
@@ -17,8 +17,31 @@ const EYE = 1.6;
 /** A little narrower than the server allows, so a hit seen here is almost always confirmed. */
 const WIDE = 0.36;
 const TALL = 1.88;
+/** The armour of the Titan is broader and taller. The server allows both. */
+const TITAN_WIDE = 0.42;
+const TITAN_TALL = 1.96;
+/** Signal orange belongs to rivals and the Titan, cyan to this player and their side. */
+const OURS = 0x59dcff;
+const THEIRS = 0xff7a3c;
 
-interface Guest { person: Person; shadow: Shadow | null; tag: Tag; seat: number; ready: boolean; out: boolean; safe: boolean; at: Place | null }
+/**
+ * What a shot looks like. The line runs from the muzzle to the mark within `run` seconds, `part` of it lit at a time, and is gone after `life`.
+ * Only the picture differs: every shot lands at once.
+ */
+const SHOTS: Record<WeaponId, { life: number; run: number; part: number; thick: number; flare: number; burst: number; burn: number; smoke: number }> = {
+  pulse: { life: 0.17, run: 0.05, part: 0.75, thick: 0.013, flare: 0.36, burst: 11, burn: 0.36, smoke: 2 },
+  plasma: { life: 0.3, run: 0.12, part: 0.32, thick: 0.055, flare: 0.75, burst: 18, burn: 0.62, smoke: 4 },
+  rail: { life: 0.75, run: 0.01, part: 1, thick: 0.01, flare: 0.5, burst: 14, burn: 0.3, smoke: 2 },
+  siege: { life: 0.36, run: 0.1, part: 0.4, thick: 0.085, flare: 1.05, burst: 34, burn: 0.8, smoke: 7 },
+};
+
+/** The role a player plays in the round on show. Between rounds nobody has one. */
+export const roleIn = (s: RoomState, p: Player) => (s.phase === 'lobby' || s.mode !== 'hunt' ? 'duelist' : p.role);
+export const weaponIn = (s: RoomState, p: Player): WeaponId => (roleIn(s, p) === 'titan' ? 'siege' : p.weapon ?? 'pulse');
+/** Hunters against the Titan and those who joined it; otherwise everyone for themselves. */
+export const allied = (s: RoomState, a: Player, b: Player) => roleIn(s, a) !== 'duelist' && (a.role === 'hunter') === (b.role === 'hunter');
+
+interface Guest { person: Person; shadow: Shadow | null; tag: Tag; seat: number; ready: boolean; out: boolean; safe: boolean; at: Place | null; weapon: WeaponId; wear: Wear; ally: boolean }
 export interface Shot { target: string | null; x: number; z: number; dir: number[]; end: number[]; seen: number[] | null }
 
 /** Name and health above a friend. */
@@ -27,7 +50,7 @@ class Tag {
   private readonly g: CanvasRenderingContext2D;
   private readonly tex: THREE.CanvasTexture;
   private last = '';
-  constructor(private readonly color: string) {
+  constructor() {
     const c = document.createElement('canvas');
     c.width = 320;
     c.height = 96;
@@ -37,8 +60,8 @@ class Tag {
     this.sprite = new THREE.Sprite(new THREE.SpriteMaterial({ map: this.tex, transparent: true, depthWrite: false, toneMapped: false }));
     this.sprite.renderOrder = 5;
   }
-  draw(name: string, part: number) {
-    const key = `${name}|${Math.round(part * 20)}`;
+  draw(name: string, part: number, color: string) {
+    const key = `${name}|${Math.round(part * 20)}|${color}`;
     if (key === this.last) return;
     this.last = key;
     const { g } = this;
@@ -49,7 +72,7 @@ class Tag {
     g.lineWidth = 8;
     g.strokeStyle = 'rgba(8,14,17,.85)';
     g.strokeText(name, 160, 46, 300);
-    g.fillStyle = this.color;
+    g.fillStyle = color;
     g.fillText(name, 160, 46, 300);
     g.fillStyle = 'rgba(8,14,17,.8)';
     g.fillRect(74, 64, 172, 16);
@@ -79,7 +102,8 @@ export class Arena {
   private readonly guests = new Map<string, Guest>();
   private readonly sight: Sight;
   private readonly kit = new Kit();
-  private readonly beams: { mesh: THREE.Mesh<THREE.BufferGeometry, THREE.ShaderMaterial>; age: number }[] = [];
+  private readonly beams: { mesh: THREE.Mesh<THREE.BufferGeometry, THREE.ShaderMaterial>; coil: THREE.Line<THREE.BufferGeometry, THREE.LineBasicMaterial>; age: number; kind: WeaponId }[] = [];
+  private readonly coilShape = new THREE.BufferGeometry().setFromPoints(Array.from({ length: 1000 }, (_, i) => new THREE.Vector3(Math.cos(i * 0.4), Math.sin(i * 0.4), -i / 999)));
   private readonly flares: { sprite: THREE.Sprite; age: number; life: number; size: number }[] = [];
   private readonly beamShape = new THREE.CylinderGeometry(1, 1, 1, 8, 1, true).rotateX(-Math.PI / 2).translate(0, 0, -0.5);
   private readonly dot: THREE.CanvasTexture;
@@ -125,7 +149,9 @@ export class Arena {
   }
 
   /** The people in the room and how they are. */
-  set(players: Player[], me: string) {
+  set(s: RoomState, me: string) {
+    const { players } = s;
+    const mine = players.find((p) => p.id === me);
     for (const [id, g] of this.guests) if (!players.some((p) => p.id === id)) {
       g.person.dispose();
       g.shadow?.dispose();
@@ -137,9 +163,10 @@ export class Arena {
       if (p.id === me) continue;
       let g = this.guests.get(p.id);
       const seat = (p.slot - 1) % PEOPLE.length;
+      const weapon = weaponIn(s, p);
       if (!g) {
-        const person = new Person(this.walk.world, PEOPLE[seat], makeModel(WEAPONS[seat % WEAPONS.length], this.kit));
-        const guest: Guest = { person, shadow: null, tag: new Tag(COLORS[seat]), seat, ready: false, out: false, safe: false, at: null };
+        const person = new Person(this.walk.world, PEOPLE[seat], makeModel(weapon, this.kit));
+        const guest: Guest = { person, shadow: null, tag: new Tag(), seat, ready: false, out: false, safe: false, at: null, weapon, wear: 'none', ally: false };
         this.guests.set(p.id, (g = guest));
         person.onStep = () => this.near(person.root.position, 0.5, () => sfx.step(false));
         person.space = (dx, dz) => this.sight.far([person.root.position.x, 0.25, person.root.position.z], [dx, 0, dz], 2);
@@ -149,11 +176,38 @@ export class Arena {
           this.walk.world.scene.add(person.root, guest.tag.sprite);
           if (!this.lite) guest.shadow = new Shadow(this.walk.world);
           guest.ready = true;
+          person.wear(guest.wear, this.kit);
           this.onReady();
         }).catch((e) => console.warn('A friend could not be drawn', e));
       }
-      g.tag.draw(p.name, p.health / p.full);
+      const role = roleIn(s, p);
+      g.ally = !!mine && allied(s, mine, p);
+      g.wear = role === 'titan' || role === 'minion' ? role : 'none';
+      // Someone who has just fallen changes when they get up again.
+      const down = g.out || p.outIn > 0;
+      if (!down) this.outfit(g);
+      if (g.weapon !== weapon && !down) g.person.hold(makeModel((g.weapon = weapon), this.kit));
+      g.tag.draw(p.name, p.health / p.full, role === 'duelist' ? COLORS[seat] : g.ally ? '#8fe6ff' : '#ff8a5c');
+      // Hunters see each other's names through the walls.
+      (g.tag.sprite.material as THREE.SpriteMaterial).depthTest = !g.ally;
     }
+  }
+
+  private outfit(g: Guest) {
+    if (g.ready) g.person.wear(g.wear, this.kit);
+  }
+
+  /** The Titan falls apart in sparks. */
+  burst(id: string) {
+    const at = this.guests.get(id)?.at;
+    if (!at) return;
+    for (const y of [1.5, 1.1, 0.7]) this.land([at.x + (Math.random() - 0.5) * 0.3, y, at.z + (Math.random() - 0.5) * 0.3], [0, -1, 0], null, 'siege');
+    this.near(new THREE.Vector3(at.x, 1, at.z), 1, () => sfx.shieldBreak());
+    this.quake(at.x, at.z);
+  }
+  private quake(x: number, z: number) {
+    const d = Math.hypot(x - this.walk.body.x, z - this.walk.body.z);
+    if (d < 4.5) this.walk.shake(1 - d / 5);
   }
 
   /** Out players lie where they fell until the clock brings them back somewhere else. */
@@ -163,6 +217,7 @@ export class Arena {
     if (g.out && !out) {
       g.at = null;
       g.person.jump();
+      this.outfit(g);
     }
     [g.out, g.safe] = [out, safe];
   }
@@ -186,11 +241,12 @@ export class Arena {
     let id: string | null = null;
     const flat = c * c;
     if (flat > 0.02) for (const [key, g] of this.guests) {
-      if (!g.at || g.out || !g.ready) continue;
+      if (!g.at || g.out || !g.ready || g.ally) continue;
+      const titan = g.wear === 'titan';
       const t = ((g.at.x - x) * dir[0] + (g.at.z - z) * dir[2]) / flat;
       const y = EYE + dir[1] * t;
-      if (t <= 0 || y < 0 || y > TALL || t - 0.15 > far) continue;
-      if (Math.hypot(x + dir[0] * t - g.at.x, z + dir[2] * t - g.at.z) > WIDE) continue;
+      if (t <= 0 || y < 0 || y > (titan ? TITAN_TALL : TALL) || t - 0.15 > far) continue;
+      if (Math.hypot(x + dir[0] * t - g.at.x, z + dir[2] * t - g.at.z) > (titan ? TITAN_WIDE : WIDE)) continue;
       far = Math.max(0.1, t - 0.12);
       id = key;
     }
@@ -198,7 +254,7 @@ export class Arena {
   }
 
   /** Fires from the middle of the screen. Returns what the server must hear. */
-  shoot(weapon: OwnWeapon): Shot {
+  shoot(weapon: WeaponId): Shot {
     const { id, far, o, dir } = this.look();
     const place = id ? null : this.surface(o, dir, far);
     const end = place ? place.point.toArray() : o.map((v, i) => v + dir[i] * far);
@@ -208,9 +264,10 @@ export class Arena {
     // From the weapon in the lower right corner to the middle of the view.
     const side = camera.aspect < 1 ? 0.1 : 0.2;
     const start = camera.localToWorld(new THREE.Vector3(side, -0.17, -0.75));
-    this.beam(start, new THREE.Vector3(...end), 0x59dcff, 0.012);
-    this.land(end, dir, place?.normal ?? null);
-    this.marks.smoke(start, new THREE.Vector3(...dir), 0.1, 1);
+    this.beam(start, new THREE.Vector3(...end), weapon === 'siege' ? THEIRS : OURS, weapon);
+    this.land(end, dir, place?.normal ?? null, weapon);
+    this.marks.smoke(start, new THREE.Vector3(...dir), weapon === 'siege' ? 0.2 : 0.1, weapon === 'pulse' ? 1 : 2);
+    if (weapon === 'siege') this.quake(end[0], end[2]);
     if (!id) this.near(new THREE.Vector3(...end), 0.55, () => sfx.strike());
 
     this.walk.kick();
@@ -227,13 +284,14 @@ export class Arena {
     const start = g.person.muzzle.clone();
     const to = new THREE.Vector3(...end);
     const dir = to.clone().sub(start).normalize();
-    this.near(start, 1, () => sfx.fire(WEAPONS[g.seat % WEAPONS.length]));
-    this.beam(start, to, 0xff7a3c, 0.016);
-    this.flare(start, 0xffb27a, 0.55, 0.09);
+    this.near(start, 1, () => sfx.fire(g.weapon));
+    this.beam(start, to, g.ally && g.wear === 'none' ? OURS : THEIRS, g.weapon);
+    this.flare(start, g.ally && g.wear === 'none' ? 0xa6ecff : 0xffb27a, SHOTS[g.weapon].flare * 1.5, 0.09);
     this.marks.smoke(start, dir, 0.16, 2);
     const long = start.distanceTo(to);
     const place = this.surface(start.toArray(), dir.toArray(), long, 0.12);
-    this.land(end, dir.toArray(), place?.normal ?? null);
+    this.land(end, dir.toArray(), place?.normal ?? null, g.weapon);
+    if (g.weapon === 'siege') this.quake(end[0], end[2]);
     if (place) this.near(to, 0.7, () => sfx.strike());
     // Close to the ear.
     const { position } = this.walk.camera;
@@ -241,9 +299,6 @@ export class Arena {
     const by = start.clone().addScaledVector(dir, along);
     if (along > 0.5 && along < long && by.distanceTo(position) < 0.8) this.near(by, 0.9, () => sfx.whizz());
   }
-
-
-
 
   /** The real surface near the end of a shot: a wall, a cushion, a cupboard. */
   private surface(o: number[], dir: number[], far: number, more = 0.6) {
@@ -263,15 +318,16 @@ export class Arena {
     return this.guests.get(id)?.at ?? null;
   }
 
-  private land(end: number[], dir: number[], normal: THREE.Vector3 | null) {
+  private land(end: number[], dir: number[], normal: THREE.Vector3 | null, kind: WeaponId) {
     const soft = !normal;
+    const { flare, burst, burn, smoke } = SHOTS[kind];
     const p = new THREE.Vector3(...end);
     if (normal) {
-      this.marks.hit(p, normal);
-      this.marks.smoke(p, normal, 0.3, 3);
+      this.marks.hit(p, normal, burn);
+      this.marks.smoke(p, normal, 0.22 + burn * 0.2, smoke);
     } else this.marks.smoke(p, new THREE.Vector3(...dir).negate(), 0.2, 1);
-    this.flare(p.clone().addScaledVector(new THREE.Vector3(...dir), -0.03), soft ? 0xbff2ff : 0xffc08a, soft ? 0.5 : 0.34, 0.16);
-    for (let i = 0; i < (soft ? 16 : 11); i++) {
+    this.flare(p.clone().addScaledVector(new THREE.Vector3(...dir), -0.03), soft && kind !== 'siege' ? 0xbff2ff : 0xffc08a, flare * (soft ? 1.4 : 1), kind === 'siege' ? 0.28 : 0.16);
+    for (let i = 0; i < burst * (soft ? 1.4 : 1); i++) {
       const k = (this.spark = (this.spark + 1) % MAX_SPARKS);
       for (let a = 0; a < 3; a++) {
         this.sparkAt[k * 3 + a] = end[a] - dir[a] * 0.03;
@@ -281,24 +337,34 @@ export class Arena {
     }
   }
 
-  private beam(a: THREE.Vector3, b: THREE.Vector3, color: number, r: number) {
-    let free = this.beams.find((x) => x.age > 0.2);
+  private beam(a: THREE.Vector3, b: THREE.Vector3, color: number, kind: WeaponId) {
+    const r = SHOTS[kind].thick;
+    let free = this.beams.find((x) => x.age > SHOTS[x.kind].life);
     if (!free) {
       const mesh = new THREE.Mesh(this.beamShape, new THREE.ShaderMaterial({
-        transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, uniforms: { color: { value: new THREE.Color() }, k: { value: 1 } },
+        transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, uniforms: { color: { value: new THREE.Color() }, k: { value: 1 }, head: { value: 1 }, part: { value: 1 } },
         vertexShader: 'varying float at;varying vec3 n,v;void main(){at=-position.z;vec4 p=modelViewMatrix*vec4(position,1.);n=normalMatrix*normal;v=-p.xyz;gl_Position=projectionMatrix*p;}',
-        fragmentShader: 'varying float at;varying vec3 n,v;uniform vec3 color;uniform float k;void main(){float c=abs(dot(normalize(n),normalize(v)));float tail=smoothstep(1.-k*1.4,1.,at);gl_FragColor=vec4((color*1.6+vec3(.8)*c*c)*c*k*(.25+.75*tail),1.);}',
+        fragmentShader: 'varying float at;varying vec3 n,v;uniform vec3 color;uniform float k,head,part;void main(){float c=abs(dot(normalize(n),normalize(v)));float b=(at-head)/part;float lit=at>head?0.:exp(b*3.2);gl_FragColor=vec4((color*1.7+vec3(.9)*c*c)*c*k*lit,1.);}',
       }));
       mesh.frustumCulled = false;
       mesh.renderOrder = 4;
-      this.walk.world.scene.add(mesh);
-      this.beams.push((free = { mesh, age: 0 }));
+      const coil = new THREE.Line(this.coilShape, new THREE.LineBasicMaterial({ transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, toneMapped: false }));
+      coil.frustumCulled = false;
+      coil.renderOrder = 4;
+      this.walk.world.scene.add(mesh, coil);
+      this.beams.push((free = { mesh, coil, age: 0, kind }));
     }
     free.age = 0;
+    free.kind = kind;
+    // Stray current winds around the line of the rail rifle.
+    free.coil.visible = kind === 'rail';
+    free.coil.position.copy(a);
+    free.coil.material.color.setHex(color);
     free.mesh.visible = true;
     free.mesh.position.copy(a);
     free.mesh.lookAt(a.clone().multiplyScalar(2).sub(b));
     free.mesh.scale.set(r, r, a.distanceTo(b));
+    free.coil.quaternion.copy(free.mesh.quaternion);
     free.mesh.material.uniforms.color.value.setHex(color);
   }
 
@@ -326,7 +392,7 @@ export class Arena {
       if (!g.out && t?.known) g.at = t.read(now);
       const { root } = g.person;
       root.visible = !!g.at && world.shows(g.at.x, g.at.z);
-      g.tag.sprite.visible = root.visible && !g.out;
+      g.tag.sprite.visible = !!g.at && (root.visible || g.ally) && !g.out;
       if (!g.at) continue;
       // Also out of sight: their steps are heard.
       g.person.update(dt, now, { ...g.at, out: g.out, safe: g.safe });
@@ -338,14 +404,26 @@ export class Arena {
       const d = this.eye.distanceTo(root.position);
       const s = clamp(d * 0.105, 0.24, 0.62);
       g.tag.sprite.scale.set(s * 1.7, s * 0.51, 1);
-      g.tag.sprite.position.set(g.at.x, 1.93 + s * 0.2, g.at.z);
+      g.tag.sprite.position.set(g.at.x, (g.wear === 'titan' ? 2.16 : 1.93) + s * 0.2, g.at.z);
     }
     this.frames++;
     this.marks.frame(dt);
     for (const b of this.beams) {
       b.age += dt;
-      b.mesh.visible = b.age < 0.17;
-      b.mesh.material.uniforms.k.value = 1 - b.age / 0.17;
+      const { life, run, part } = SHOTS[b.kind];
+      const k = 1 - b.age / life;
+      b.mesh.visible = k > 0;
+      b.coil.visible &&= k > 0;
+      if (k <= 0) continue;
+      const u = b.mesh.material.uniforms;
+      u.k.value = b.kind === 'rail' ? k * k * 1.3 : k;
+      // Behind the mark the light runs out, so the tail burns down after the head has arrived.
+      u.head.value = Math.min(1, 0.12 + b.age / run);
+      u.part.value = part;
+      const long = b.mesh.scale.z;
+      const wide = 0.014 + (1 - k * k) * 0.03;
+      b.coil.scale.set(wide, wide, long);
+      b.coil.material.opacity = k * k * 0.8;
     }
     for (const f of this.flares) {
       f.age += dt;
@@ -379,7 +457,11 @@ export class Arena {
       g.tag.dispose();
     }
     this.guests.clear();
-    for (const b of this.beams) b.mesh.material.dispose();
+    for (const b of this.beams) {
+      b.mesh.material.dispose();
+      b.coil.material.dispose();
+    }
+    this.coilShape.dispose();
     for (const f of this.flares) f.sprite.material.dispose();
     this.beamShape.dispose();
     this.dot.dispose();

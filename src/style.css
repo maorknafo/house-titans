@@ -364,3 +364,13 @@ select{flex:1;min-width:0;height:56px;border:0;border-radius:0;color:var(--text)
 #house:has(.banner) :is(#houseAim,#houseNote,#houseBig,#houseFire){visibility:hidden}
 @media(prefers-reduced-motion:reduce){#houseRole{animation:none}}
 @media(orientation:landscape) and (max-height:500px){#houseRole{inset:auto 0 12px;padding:40px 22px 12px}#houseRole h2{font-size:26px}#houseRole p{font-size:15px}#houseParty{max-height:calc(100% - 24px);overflow:auto}#houseParty .go .second{min-height:50px}#house.hunt #houseFeed{top:calc(150px + env(safe-area-inset-top))}#houseParty{left:auto;right:calc(72px + env(safe-area-inset-right));width:330px;top:auto;bottom:12px;padding:10px 12px}#partyCode{font-size:32px}#partyReady{min-height:50px}#houseFire{bottom:calc(46px + env(safe-area-inset-bottom))}#houseBig{inset:14% 0 auto}#endTitle{font-size:40px}#endList{margin-top:8px}#houseEnd{justify-content:flex-start}#houseFeed{top:calc(86px + env(safe-area-inset-top))}}
+/* A phone on its side: the weapon beside its choices, and a view of the house that stays open. */
+@media(orientation:landscape) and (max-height:500px){
+  #weaponSheet{max-width:720px;max-height:calc(100dvh - 12px);padding-top:16px}
+  #weaponSheet[open]{display:grid;grid-template-columns:1fr 1fr;column-gap:20px;align-content:start}
+  #weaponSheet>:not(.shut,#armory){grid-column:2}
+  #weaponSheet #armory{grid-area:1/1/7/2;height:min(76dvh,300px)}
+  #weaponSheet #picker button{min-height:64px}
+  #house.hunt #houseTitan{max-width:200px}
+  #house:not(.loading)[data-phase=lobby] #houseBar{display:none}
+}

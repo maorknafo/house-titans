@@ -227,6 +227,14 @@ export const sfx = {
     noise('bandpass', 3200, 1900, 0.028, { gain: 0.22 }, 1.4);
     osc('sine', 420, 260, 0.05, { gain: 0.1 });
   },
+  /** A shoe on wood, or on kitchen tiles. */
+  step(tiles: boolean) {
+    if (!ctx) return;
+    const k = 0.9 + Math.random() * 0.2;
+    noise('lowpass', (tiles ? 1500 : 620) * k, 120, 0.075, { gain: tiles ? 0.13 : 0.2, echo: tiles ? 0.25 : 0.12 });
+    osc('sine', 105 * k, 52, 0.07, { gain: 0.16 });
+    noise('bandpass', (tiles ? 3300 : 1300) * k, 700, 0.03, { gain: 0.045, at: 0.055, echo: 0.1 });
+  },
   slide() {
     if (!ctx) return;
     noise('bandpass', 500, 1500, 0.17, { gain: 0.13, echo: 0.2 }, 0.9);

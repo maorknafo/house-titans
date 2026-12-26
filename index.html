@@ -43,7 +43,7 @@
       <button id="openRivals" class="cell" aria-haspopup="dialog"><span id="rivalName"></span><b id="rivalScore"></b></button>
     </div>
     <button id="play" class="plate" data-t="play"></button>
-    <button id="openJoin" class="second" aria-haspopup="dialog" data-t="join"></button>
+    <div class="pair"><button id="openJoin" class="second" aria-haspopup="dialog" data-t="join"></button><button id="openHouse" class="second" data-t="openHouse"></button></div>
     <p id="homeNote" class="note" role="alert"></p>
   </div>
 </main>
@@ -132,6 +132,14 @@
   <ol id="steps"></ol>
   <button id="installNow" class="plate" data-t="installNow" hidden></button>
 </dialog>
+
+<main id="house" class="screen" hidden>
+  <button id="houseExit" class="shut" data-label="houseExit"></button>
+  <p id="houseStats" dir="ltr"></p>
+  <p id="houseHint" data-t="houseHint"></p>
+  <div id="stick" aria-hidden="true"><i></i></div>
+  <div id="houseCover"><svg viewBox="0 0 100 100" aria-hidden="true"><path d="M50 8 90 44V74L72 92H28L10 74V44Z" fill="#e9e4d6"/><path d="M18 50H82V63H18Z" fill="#0b1215"/><path class="scan" d="M22 53.5H78V59.5H22Z" fill="#f0642d"/></svg><p id="houseLoad" role="status"></p><button id="houseRetry" class="second" data-t="houseRetry" hidden></button></div>
+</main>
 
 <main id="lobby" class="screen bay" hidden>
   <header class="tools"><button id="leave" data-t="leave"></button><button class="openSettings" data-label="settings"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h9M19 7h1M4 17h1M11 17h9"/><circle cx="16" cy="7" r="3"/><circle cx="8" cy="17" r="3"/></svg></button></header>

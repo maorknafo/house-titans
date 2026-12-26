@@ -70,7 +70,7 @@ h1{margin:0 auto 16px;width:min(78%,40dvh);pointer-events:none!important}
 [dir=rtl] .cell svg{transform:scaleX(-1)}
 .who input{padding:0;height:24px;outline:0!important}.who:focus-within,button.cell:active{background:#2b414a}
 #play{min-height:84px;font-size:44px}
-#openJoin{width:62%;margin:10px auto 0}
+.home-ui .pair{margin:10px 0 0}
 .home-ui .note{min-height:0;margin:0;font-size:16px;color:#ffb497}.home-ui .note:not(:empty){margin-top:8px}
 #skip{position:absolute;z-index:2;inset:0;display:flex;align-items:flex-end;justify-content:center;padding-bottom:calc(28px + env(safe-area-inset-bottom));font:600 17px Titan,sans-serif;color:var(--dim)}
 
@@ -289,10 +289,21 @@ select{flex:1;min-width:0;height:56px;border:0;border-radius:0;color:var(--text)
 
 /* Final polish */
 #turn{position:fixed;inset:0;z-index:20;display:none;place-content:center;justify-items:center;gap:10px;background:var(--ink)}#turn svg{width:72px}#turn p{margin:0;font:800 22px/1.2 Titan,sans-serif}
-@media(orientation:landscape) and (max-height:480px) and (pointer:coarse){#turn{display:grid}}
+@media(orientation:landscape) and (max-height:480px) and (pointer:coarse){body:has(#house[hidden]) #turn{display:grid}}
 /* Weak phones: the filter runs on every camera frame, so night vision keeps only its colour. */
 .lite .blackout #cam{filter:none}
 #players span{overflow:hidden;white-space:nowrap;text-overflow:ellipsis;text-align:start}[dir=rtl] #players span{text-align:right}[dir=ltr] #players span{text-align:left}
 /* The smallest phones. */
 @media(max-height:600px){#lobby .house,#lobby:has(.many) .house{padding:32px 0 6px;width:176px}#lobby #qr,#lobby:has(.many) #qr{width:84px}#lobby #roomCode,#lobby:has(.many) #roomCode{margin-top:2px;font-size:32px}#players li{height:50px;font-size:17px}#lobby .goal{margin:6px 0 2px;font-size:15px}#lobby .rules{font-size:13px;line-height:1.3}#lobby .pair .second{min-height:42px}}
 @media(max-width:380px){#stationRooms select{font-size:15px;letter-spacing:-.01em}#stationRooms li::before{width:36px;margin:5px 4px}#players .empty{font-size:14px}}
+
+/* ---- The house */
+#house{position:fixed;inset:0;z-index:5;overflow:hidden;padding:0;max-width:none;background:var(--ink);touch-action:none;user-select:none;-webkit-user-select:none}
+#house canvas{display:block;width:100%;height:100%}
+#house .shut{position:absolute;top:calc(12px + env(safe-area-inset-top));right:calc(12px + env(safe-area-inset-right));left:auto;width:48px;height:48px;background:#0b1215a6;clip-path:polygon(9px 0,100% 0,100% calc(100% - 9px),calc(100% - 9px) 100%,0 100%,0 9px)}
+#houseStats{position:absolute;top:calc(12px + env(safe-area-inset-top));left:12px;margin:0;font:500 13px/1.3 ui-monospace,monospace;color:#fff;text-shadow:0 1px 2px #000}
+#houseHint{position:absolute;inset:auto 0 calc(26px + env(safe-area-inset-bottom));width:max-content;max-width:calc(100% - 32px);margin:0 auto;padding:9px 16px;font:700 17px/1.3 Titan,sans-serif;text-align:center;color:var(--text);background:#0b1215cc;pointer-events:none;transition:opacity .5s}
+#house.moved #houseHint,#house.loading #houseHint{opacity:0}
+#stick{position:absolute;left:92px;top:calc(100% - 150px);width:112px;height:112px;margin:-56px 0 0 -56px;border:2px solid #ffffff59;border-radius:50%;background:#0b121540;pointer-events:none;opacity:.55}#stick.on{opacity:1}#stick i{position:absolute;inset:30px;border-radius:50%;background:#e9e4d6d9;transform:translate(var(--x,0),var(--y,0))}
+#houseCover{position:absolute;inset:0;display:grid;place-content:center;justify-items:center;gap:14px;background:var(--ink);transition:opacity .5s;opacity:0;pointer-events:none}#house.loading #houseCover{opacity:1;pointer-events:auto}#houseCover svg{width:88px}#houseCover p{max-width:280px;margin:0;font:700 19px/1.35 Titan,sans-serif;text-align:center}
+#houseCover .scan{transform-origin:22px 0;animation:scan 1.1s infinite alternate ease-in-out}

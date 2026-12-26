@@ -9,6 +9,7 @@ import { announce, hush, type Line, unlockVoice } from './announcer';
 import { accuracy, type Clocks, clocks, outcome, renderHud, renderResults, showTask, tally, tickHud, titleOf } from './hud';
 import { type HitEvent, NetError, type Player, Room, type RoomState } from './net';
 import type { Hangar } from './home/hangar';
+import type { Walk } from './house/walk';
 import { firstLang, type Key, lang, setLang, t } from './i18n';
 import { logo } from './logo';
 import { css, identify, judge, learn, settle, type Tone } from './shirt';
@@ -23,7 +24,7 @@ import type { WeaponId } from './weapons/models';
 import { type OwnWeapon, Rig, WEAPONS } from './weapons/rig';
 
 const $ = <T extends Element = HTMLElement>(id: string) => document.getElementById(id) as unknown as T;
-const screens = ['home', 'lobby', 'perms', 'game', 'error'].map((id) => $(id));
+const screens = ['home', 'house', 'lobby', 'perms', 'game', 'error'].map((id) => $(id));
 const video = $<HTMLVideoElement>('cam');
 const nameInput = $<HTMLInputElement>('name');
 const codeInput = $<HTMLInputElement>('code');
@@ -1084,6 +1085,56 @@ function closeHangar() {
   hangar = null;
   $('scene').replaceChildren();
 }
+
+// ---------- The sample house ----------
+
+let walk: Walk | null = null;
+let houseJob = 0;
+
+async function openHouse() {
+  const job = ++houseJob;
+  closeHangar();
+  show('house');
+  unlockSound();
+  sfx.launch();
+  // The installed app is upright only; the house may also be played sideways.
+  (screen.orientation as ScreenOrientation & { lock?(o: string): Promise<void> })?.lock?.('any').catch(() => {});
+  const say = (text: string) => ($('houseLoad').textContent = text);
+  $('house').className = 'screen loading';
+  $('houseRetry').hidden = true;
+  say(t('houseLoad', 0));
+  try {
+    const { Walk } = await import('./house/walk');
+    if (job !== houseJob) return;
+    walk = new Walk($('house'), $('stick'), (rig?.target ?? 'pulse') as OwnWeapon, quality >= 2);
+    walk.onLoad = (part) => say(t('houseLoad', Math.round(part * 100)));
+    walk.onFirst = () => $('house').classList.add('moved');
+    if ('__house' in window) Object.assign(window, { __walk: walk }); // For tests
+    await walk.load();
+    if (job !== houseJob) return;
+    $('house').classList.remove('loading');
+    say('');
+  } catch (e) {
+    if (job !== houseJob) return;
+    console.warn('House unavailable', e);
+    walk?.dispose();
+    walk = null;
+    say(t('houseFail'));
+    $('houseRetry').hidden = false;
+  }
+}
+function closeHouse() {
+  houseJob++;
+  walk?.dispose();
+  walk = null;
+  screen.orientation?.unlock?.();
+  show('home');
+  void openHangar();
+}
+$('openHouse').addEventListener('click', () => void openHouse());
+$('houseRetry').addEventListener('click', () => void openHouse());
+$('houseExit').addEventListener('click', closeHouse);
+window.setInterval(() => ($('houseStats').textContent = prefs.stats && walk ? walk.stats : ''), 500);
 
 let armoryLoop = 0;
 function spinArmory() {

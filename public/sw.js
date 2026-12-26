@@ -1,8 +1,8 @@
 // Opens the game quickly after the first visit. Pages come from the network first, so an update is never missed;
 // files whose name changes with their content come from the phone.
 const CACHE = 'house-titans-1';
-const KEEP = 60;
-const FIXED = /\/(assets|wasm\/[\d.]+|models|icons)\//;
+const KEEP = 260;
+const FIXED = /\/(assets|wasm\/[\d.]+|models|icons|house\/\d+)\//;
 
 self.addEventListener('install', () => self.skipWaiting());
 self.addEventListener('activate', (e) => e.waitUntil((async () => {

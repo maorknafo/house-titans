@@ -38,11 +38,11 @@ const ok=(v,n)=>{console.log(v?'PASS':'FAIL',n);if(!v)process.exitCode=1};
  const cdp=await A.context().newCDPSession(A);const box=await A.locator('#houseFire').boundingBox();const pt=[{x:box.x+box.width/2,y:box.y+box.height/2,id:3}];
  await cdp.send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:pt});await wait(B,()=>Number(document.getElementById('houseHealth').textContent)<100);
  if(D){await A.screenshot({path:D+'/f_shoot.png'});await B.screenshot({path:D+'/f_hurt.png'})}
- await wait(B,()=>document.getElementById('house').classList.contains('out'));await cdp.send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]});
+ await wait(B,()=>document.getElementById('house').classList.contains('out'));const was=await at(B);await cdp.send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]});
  const h=await hp(ia);ok(h.elims===1&&h.hits===5,'holding the button: five hits take a rival out '+JSON.stringify(h));ok(await B.isVisible('#houseOut')&&await B.isHidden('#houseFire')&&await B.evaluate(()=>window.__walk.frozen&&window.__walk.down),'the one who is out lies on the floor and waits');
  ok(await B.evaluate(()=>window.__heard)>=3,'the rival sees the shots');await wait(A,()=>/Bar/.test(document.getElementById('houseFeed').textContent)&&[...window.__walk.arena.guests.values()][0].out);ok(true,'everyone hears who was taken out, and sees them fall');
  if(D){await A.waitForTimeout(900);await A.screenshot({path:D+'/f_fell.png'});await B.screenshot({path:D+'/f_out.png'})}
- const was=await at(B);await wait(B,()=>!document.getElementById('house').classList.contains('out'));const now=await at(B);ok(Math.hypot(was.x-now.x,was.z-now.z)>.5,'they return somewhere else');ok(await B.isVisible('#houseSafe')&&/\d/.test(await B.textContent('#houseSafe')),'and are protected for a moment');
+ await wait(B,()=>!document.getElementById('house').classList.contains('out'));const now=await at(B);ok(Math.hypot(was.x-now.x,was.z-now.z)>.5,'they return somewhere else '+Math.hypot(was.x-now.x,was.z-now.z).toFixed(1)+' m away');ok(await B.isVisible('#houseSafe')&&/\d/.test(await B.textContent('#houseSafe')),'and are protected for a moment');
  }else await db.query('update game.players set elims=1,hits=5,shots=6 where id=$1',[ia]);
  if(part!=='fight'){
  await db.query(`update game.rooms set ends_at=clock_timestamp()+interval '1 second' where code=$1`,[code]);

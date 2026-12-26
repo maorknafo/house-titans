@@ -7,13 +7,14 @@ import { duck, sfx } from './sound';
 export type Line = keyof typeof lines;
 /** A line only cuts off another one when it matters more. */
 const URGENT: Line[] = ['titanDown', 'titanRules', 'victory', 'defeat', 'draw', 'lava', 'blackout'];
+const weight = (id: Line) => (URGENT.includes(id) ? 2 : id === 'lastHunter' ? 1 : 0);
 const CAPTION_MS = 2600;
 /** The opening hit rings first, then the voice comes in over it. */
 const HIT_MS = 180;
 
 const synth = 'speechSynthesis' in window ? window.speechSynthesis : null;
 let until = 0;
-let urgent = false;
+let current = 0;
 let unlocked = false;
 let timers: number[] = [];
 
@@ -38,13 +39,13 @@ export function unlockVoice() {
 
 export function announce(id: Line, delayMs = 0) {
   const now = performance.now();
-  const matters = URGENT.includes(id);
-  if (now + delayMs < until && (urgent || !matters)) return;
+  const matters = weight(id);
+  if (now + delayMs < until && matters <= current) return;
   hush();
   const text = lines[id][lang()];
   const length = 900 + text.length * 60;
   until = now + delayMs + length;
-  urgent = matters;
+  current = matters;
   later(delayMs, () => {
     if (prefs.captions) document.getElementById('caption')!.textContent = text;
     later(Math.max(CAPTION_MS, length), () => (document.getElementById('caption')!.textContent = ''));

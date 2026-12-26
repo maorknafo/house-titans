@@ -57,10 +57,12 @@ To rebuild, in an empty work folder (Python 3.13):
 
 ### Friends and fighting
 
-"Play with friends" inside a house opens a room with the usual code and link (`rooms.house` holds the number; null is a camera game). Everyone for themselves, up to six.
+"Play with friends" inside a house opens a room with the usual code and link (`rooms.house` holds the number; null is a camera game). Up to six. Two players duel. From three on it is a Titan Hunt, unless they choose everyone for themselves in the lobby (`rooms.free`).
 
 - The server builds the walls of every house itself (`supabase/migrations/007_house.sql`) and decides every shot: line of sight, distance from the target, pace. `supabase/house.sql` is made by `node tools/house/server.mjs`; run it again whenever `public/house/2/house.json` changes, and load it before the migrations.
+- Weapons differ here, unlike in the camera game: damage and pace are in `rules.sql` (`arms`) and `ARMS` in `src/weapons/rig.ts`, and `tests/walls.mjs` checks that they agree. `supabase/migrations/008_weapons.sql` gives them out when a round starts. The Titan has its own cannon.
+- In a hunt no shirts are scanned. A fallen hunter returns on the Titan's side; when the Titan or the last hunter falls, the round ends, and every phone shows the last blow before the results.
 - `src/house/link.ts`: every phone reports its place with an ordinary request (`house_move`), and phones on the same network also talk directly (WebRTC, without STUN or any other outside server). Movement never goes through Realtime, whose free quota is small.
-- `src/house/people.ts` animates and draws a person, `arena.ts` draws friends and shots, `match.ts` runs the round and its screens.
+- `src/house/people.ts` animates and draws a person, `armour.ts` dresses the Titan and its side, `arena.ts` draws friends and shots, `match.ts` runs the round and its screens.
 - People and their movements are from [Microsoft Rocketbox](https://github.com/microsoft/Microsoft-Rocketbox) (MIT, licence in `public/house/people`). `v/bin/python tools/house/people.py <checkout> public/house/people` makes the files.
-- `tests/walls.mjs` compares phones and server in 9,999 houses and checks the rules. `tests/fight.cjs` plays with two browsers; `ROUTE=server` with `LAG=300` on `tests/server.mjs` is like two distant homes.
+- `tests/walls.mjs` compares phones and server in 9,999 houses and checks the rules. `tests/titan.cjs` plays a hunt. `tests/fight.cjs` plays with two browsers; `ROUTE=server` with `LAG=300` on `tests/server.mjs` is like two distant homes.

@@ -16,7 +16,12 @@ const server = http.createServer(async (req, res) => {
     // As far as a real server: LAG=300 is a round trip across the world.
     if (process.env.LAG) await new Promise((r) => setTimeout(r, Number(process.env.LAG)));
     let body = '';
-    for await (const c of req) body += c;
+    // A browser may close in the middle of a request.
+    try {
+      for await (const c of req) body += c;
+    } catch {
+      return;
+    }
     const args = Object.entries(JSON.parse(body || '{}'));
     const fn = pathname.slice(13);
     if (!/^[a-z_]+$/.test(fn) || args.some(([k]) => !/^[a-z_]+$/.test(k))) return res.writeHead(400).end();

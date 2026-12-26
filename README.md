@@ -36,18 +36,21 @@ Video files are written with [Mediabunny](https://mediabunny.dev) and its AAC en
 - The game steps down through four quality levels when frames are slow (`watchSpeed` in `src/main.ts`) and tries one level better on the next visit. The last level also detects less often. The rules never change with quality.
 - `tests/opening.cjs` checks the second visit, opening without a network, small screens and a phone on its side.
 
-## The house (sample)
+## The house of characters
 
-A furnished house to walk through with a thumb stick, without the camera. `src/house/world.ts` draws it, `src/house/body.ts` knows walls and furniture, `src/house/walk.ts` handles touch, keys (WASD) and the frame loop.
+A random house to walk through with a thumb stick, without the camera. One number from 1 to 9999 says everything about a house (`src/house/layout.ts`): two rooms on each side of a corridor, each in one of two versions, mirrored to fit its corner, and the hour of the day. Every phone that has the number builds the same house; `#h=4821` at the end of the address opens it.
 
-The light is calculated once in Blender and stored: one picture for the building, one value per point for the furniture, and one reflection picture per room. The phone calculates no lights or shadows. The finished files are in `public/house/1`; raise the number when they change, here and in `BASE` in `world.ts`.
+- `src/house/world.ts` puts the rooms in their places and draws them. Only rooms that can be seen through the openings are drawn.
+- `src/house/body.ts` knows walls and furniture; `src/house/walk.ts` handles touch, keys (WASD) and the frame loop.
+- The light of every room is calculated once in Blender, apart for sky, sun and lamps. When a house opens, the phone mixes the three for the hour (`TIMES` in `rooms.py`). While playing it calculates no lights or shadows.
+- The finished files are in `public/house/2`. Raise the number when they change, here and in `BASE` in `world.ts`.
 
-To rebuild, in an empty work folder (Python 3.13, about 40 minutes on four cores):
+To rebuild, in an empty work folder (Python 3.13):
 
 1. `python -m venv v && v/bin/pip install bpy==5.3.1 pillow scipy`
 2. `v/bin/python tools/house/fetch.py .` downloads the furniture and materials.
-3. `PYTHONHASHSEED=0 v/bin/python tools/house/build.py . look` renders previews.
-4. `PYTHONHASHSEED=0 v/bin/python tools/house/build.py . bake 2048 128 700`, then `... build.py . pano 96`.
-5. `v/bin/python tools/house/write.py . public/house/1`
+3. `PYTHONHASHSEED=0 v/bin/python tools/house/build.py . kids_a look noon 14` checks one room and renders previews into `rooms/kids_a`.
+4. For every room: `PYTHONHASHSEED=0 v/bin/python tools/house/build.py . kids_a bake 1024 .6`, then `... kids_a pano 64`. A room takes three to five minutes on four cores.
+5. `v/bin/python tools/house/write.py . public/house/2`
 
-`tools/house/plan.py` holds the rooms and furniture. Scanned furniture, materials and the garden outside are from [Poly Haven](https://polyhaven.com) (CC0). The sofa, kitchen, doors, windows and posters are made here. `tests/house.cjs` checks loading, touch and collisions.
+`tools/house/rooms.py` holds the rooms and `parts.py` what they are made of. All rooms have the same size and openings, so any room fits next to any other. Scanned furniture, materials and the garden outside are from [Poly Haven](https://polyhaven.com) (CC0). Sofas, beds, kitchens, doors, windows and posters are made here. `tests/house.cjs` checks loading, touch, collisions and 240 houses.

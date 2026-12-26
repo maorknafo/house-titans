@@ -1,5 +1,5 @@
 import { clamp } from '../spring';
-import type { Area, Plan } from './world';
+import type { Area, Layout } from './layout';
 
 const RADIUS = 0.27;
 /** Metres a second: a brisk indoor walk. */
@@ -7,9 +7,9 @@ const SPEED = 2.7;
 
 /** Where a player stands and looks. Knows walls and furniture, nothing about drawing. */
 export class Body {
-  x = 5.5;
-  z = -4.1;
-  yaw = 2.12;
+  x: number;
+  z: number;
+  yaw: number;
   pitch = -0.08;
   /** Distance walked, for steps and head movement. */
   walked = 0;
@@ -19,12 +19,13 @@ export class Body {
   private readonly free: Area[];
   private readonly solid: Area[];
 
-  constructor(plan: Pick<Plan, 'rooms' | 'doors' | 'blocks'>) {
+  constructor(plan: Pick<Layout, 'rooms' | 'doors' | 'blocks' | 'start'>) {
     const r = RADIUS;
+    ({ x: this.x, z: this.z, yaw: this.yaw } = plan.start);
     this.free = [
-      ...plan.rooms.map(([a, b, c, d]): Area => [a + r, b - r, c + r, d - r]),
+      ...plan.rooms.map(({ area: [a, b, c, d] }): Area => [a + r, b - r, c + r, d - r]),
       // A doorway is thin one way and wide the other; it reaches into both rooms.
-      ...plan.doors.map(([a, b, c, d]): Area => (b - a < d - c ? [a - r - 0.01, b + r + 0.01, c + r, d - r] : [a + r, b - r, c - r - 0.01, d + r + 0.01])),
+      ...plan.doors.map(({ area: [a, b, c, d] }): Area => (b - a < d - c ? [a - r - 0.01, b + r + 0.01, c + r, d - r] : [a + r, b - r, c - r - 0.01, d + r + 0.01])),
     ];
     this.solid = plan.blocks.map(([a, b, c, d]) => [a - r, b + r, c - r, d + r]);
   }

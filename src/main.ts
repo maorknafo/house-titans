@@ -9,6 +9,7 @@ import { announce, hush, type Line, unlockVoice } from './announcer';
 import { accuracy, type Clocks, clocks, outcome, renderHud, renderResults, showTask, tally, tickHud, titleOf } from './hud';
 import { type HitEvent, NetError, type Player, Room, type RoomState } from './net';
 import type { Hangar } from './home/hangar';
+import { design, randomHouse, validHouse } from './house/layout';
 import type { Walk } from './house/walk';
 import { firstLang, type Key, lang, setLang, t } from './i18n';
 import { logo } from './logo';
@@ -1086,15 +1087,21 @@ function closeHangar() {
   $('scene').replaceChildren();
 }
 
-// ---------- The sample house ----------
+// ---------- The house of characters ----------
 
 let walk: Walk | null = null;
 let houseJob = 0;
+/** The house on show. Its number says everything about it, so a link shows friends the same one. */
+let houseNo = 0;
 
-async function openHouse() {
+async function openHouse(no = randomHouse(houseNo)) {
   const job = ++houseJob;
+  houseNo = no;
+  walk?.dispose();
+  walk = null;
   closeHangar();
   show('house');
+  $('boot').classList.add('done');
   unlockSound();
   sfx.launch();
   // The installed app is upright only; the house may also be played sideways.
@@ -1103,13 +1110,14 @@ async function openHouse() {
   $('house').className = 'screen loading';
   $('houseRetry').hidden = true;
   say(t('houseLoad', 0));
+  $('houseShare').textContent = t('houseShare', no);
   try {
     const { Walk } = await import('./house/walk');
     if (job !== houseJob) return;
-    walk = new Walk($('house'), $('stick'), (rig?.target ?? 'pulse') as OwnWeapon, quality >= 2);
+    walk = new Walk($('house'), $('stick'), (rig?.target ?? 'pulse') as OwnWeapon, no, quality >= 2);
     walk.onLoad = (part) => say(t('houseLoad', Math.round(part * 100)));
     walk.onFirst = () => $('house').classList.add('moved');
-    if ('__house' in window) Object.assign(window, { __walk: walk }); // For tests
+    if ('__house' in window) Object.assign(window, { __walk: walk, __design: design }); // For tests
     await walk.load();
     if (job !== houseJob) return;
     $('house').classList.remove('loading');
@@ -1132,7 +1140,17 @@ function closeHouse() {
   void openHangar();
 }
 $('openHouse').addEventListener('click', () => void openHouse());
-$('houseRetry').addEventListener('click', () => void openHouse());
+$('houseRetry').addEventListener('click', () => void openHouse(houseNo));
+$('houseNext').addEventListener('click', () => void openHouse());
+$('houseShare').addEventListener('click', async () => {
+  const url = `${location.origin}${location.pathname}#h=${houseNo}`;
+  try {
+    if (navigator.share) return await navigator.share({ title: 'House Titans', text: t('houseText', houseNo), url });
+    await navigator.clipboard.writeText(url);
+    $('houseShare').textContent = t('copied');
+    setTimeout(() => ($('houseShare').textContent = t('houseShare', houseNo)), 1800);
+  } catch { /* the player closed the share sheet */ }
+});
 $('houseExit').addEventListener('click', closeHouse);
 window.setInterval(() => ($('houseStats').textContent = prefs.stats && walk ? walk.stats : ''), 500);
 
@@ -1637,7 +1655,15 @@ $('logo').innerHTML = logo(['HOUSE', 'TITANS'], 'House Titans');
 applyPrefs();
 language(firstLang());
 applyInvite();
-void openHangar();
-window.addEventListener('hashchange', applyInvite);
+const applyHouse = () => {
+  const no = validHouse(/^#h=(\d{1,4})$/.exec(location.hash)?.[1]);
+  if (!no || state) return false;
+  history.replaceState(null, '', location.pathname + location.search);
+  void openHouse(no);
+  return true;
+};
+const visiting = applyHouse();
+if (!visiting) void openHangar();
+window.addEventListener('hashchange', () => (applyInvite(), applyHouse()));
 // A fresh invitation wins over a seat left from an earlier room.
-if (!document.body.classList.contains('invited')) void room.resume().then((ok) => ok && openLobby());
+if (!visiting && !document.body.classList.contains('invited')) void room.resume().then((ok) => ok && openLobby());

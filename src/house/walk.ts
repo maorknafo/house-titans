@@ -44,7 +44,7 @@ export class Walk {
   private room = -1;
   private moved = false;
 
-  constructor(private readonly root: HTMLElement, private readonly knob: HTMLElement, weapon: OwnWeapon, private readonly lite: boolean) {
+  constructor(private readonly root: HTMLElement, private readonly knob: HTMLElement, weapon: OwnWeapon, private readonly no: number, private readonly lite: boolean) {
     this.renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = 0.85;
@@ -58,8 +58,8 @@ export class Walk {
   }
 
   async load() {
-    await this.world.load((p) => this.onLoad(p), this.lite, this.stop.signal);
-    this.body = new Body(this.world.plan);
+    await this.world.load(this.no, (p) => this.onLoad(p), this.lite, this.stop.signal);
+    this.body = new Body(this.world.layout);
     this.resize();
     this.place(0);
     await this.renderer.compileAsync(this.world.scene, this.camera);
@@ -174,7 +174,7 @@ export class Walk {
     if (room >= 0 && room !== this.room) {
       this.room = room;
       this.hands.environment = this.world.envs[room];
-      this.hands.environmentIntensity = this.world.plan.glow * 0.8;
+      this.hands.environmentIntensity = 0.8 * this.world.exposure.value;
     }
     const breath = Math.sin(now / 1150) * 0.005 + Math.sin(now / 2630) * 0.003;
     const h = this.holder;
@@ -206,13 +206,14 @@ export class Walk {
     const steps = Math.floor(this.body.walked / STRIDE);
     if (steps !== this.steps) {
       this.steps = steps;
-      sfx.step(this.world.plan.names[this.room] === 'kitchen');
+      sfx.step(/kitchen_a|bath/.test(this.world.layout.rooms[this.room]?.name ?? ''));
     }
     this.swayX.step(dt, clamp((this.turnX / Math.max(dt, 0.004)) * 0.35, -1, 1));
     this.swayY.step(dt, clamp((this.turnY / Math.max(dt, 0.004)) * 0.35, -1, 1));
     this.turnX = this.turnY = 0;
     this.model.pose({ now, dt, charge: 1, heat: 0, hot: false, since: 9000 });
     this.place(now);
+    this.world.look(this.camera);
     this.renderer.info.autoReset = false;
     this.renderer.info.reset();
     this.renderer.clear();
@@ -233,7 +234,7 @@ export class Walk {
       this.resize();
     }
     const { render } = this.renderer.info;
-    this.stats = `${Math.round(this.avg * 1000)} ms  x${this.ratio}  ${render.calls} draws  ${Math.round(render.triangles / 1000)}k`;
+    this.stats = `${Math.round(this.avg * 1000)} ms  x${this.ratio}  ${render.calls} draws  ${Math.round(render.triangles / 1000)}k  ${this.world.seen} rooms`;
   }
 
   dispose() {

@@ -1,8 +1,8 @@
-"""Downloads the CC0 furniture, materials and sky that plan.py uses. Usage: python fetch.py <work folder>"""
+"""Downloads the CC0 furniture, materials and sky that rooms.py uses. Usage: python fetch.py <work folder>"""
 import json, os, re, sys, urllib.request as u
 from concurrent.futures import ThreadPoolExecutor
 W = os.path.abspath(sys.argv[1])
-plan = open(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'plan.py')).read()
+plan = ''.join(open(os.path.join(os.path.dirname(os.path.abspath(__file__)), f)).read() for f in ('rooms.py', 'parts.py'))
 AGENT = {'User-Agent': 'house-game'}
 def get(url, path):
     path = os.path.join(W, path)

@@ -137,9 +137,32 @@
   <button id="houseExit" class="shut" data-label="houseExit"></button>
   <p id="houseStats" dir="ltr"></p>
   <div id="houseBar"><button id="houseNext" data-t="houseNext"></button><button id="houseShare"></button></div>
+  <svg id="houseAim" viewBox="-40 -40 80 80" aria-hidden="true"><path d="M0-22V-9M0 22V9M-22 0H-9M22 0H9"/><circle r="2.4"/></svg>
+  <div id="houseRed" aria-hidden="true"></div>
+  <svg id="houseHurt" viewBox="-100 -100 200 200" aria-hidden="true"><path d="M-46-78A90 90 0 0 1 46-78L36-62A72 72 0 0 0-36-62Z"/></svg>
+  <div id="houseTop"><p id="houseClock" dir="ltr">3:00</p><ol id="houseScore"></ol></div>
+  <ol id="houseFeed" aria-live="polite"></ol>
+  <p id="houseNote" role="status"></p>
+  <p id="houseBig" aria-live="assertive"></p>
+  <div id="houseLife"><p id="houseSafe"></p><b id="houseHealth">100</b><span><i id="houseBarIn"></i></span></div>
+  <div id="houseFire" role="button" data-label="fire"><svg viewBox="0 0 60 60" aria-hidden="true"><circle cx="30" cy="30" r="13"/><path d="M30 4V17M30 43V56M4 30H17M43 30H56"/></svg></div>
+  <section id="houseOut" aria-live="assertive"><h2 data-t="outTitle"></h2><p data-t="houseOutText"></p><b id="houseOutLeft"></b></section>
+  <button id="housePlay" class="plate" data-t="housePlay"></button>
+  <section id="houseParty">
+    <div class="who"><p id="partyCode" dir="ltr" data-label="roomCode"></p><button id="partyInvite" class="second" data-t="invite"></button></div>
+    <ol id="partyList"></ol>
+    <p id="partyNote" role="status"></p>
+    <button id="partyReady" class="plate"></button>
+  </section>
   <p id="houseHint" data-t="houseHint"></p>
   <div id="stick" aria-hidden="true"><i></i></div>
   <div id="houseCover"><svg viewBox="0 0 100 100" aria-hidden="true"><path d="M50 8 90 44V74L72 92H28L10 74V44Z" fill="#e9e4d6"/><path d="M18 50H82V63H18Z" fill="#0b1215"/><path class="scan" d="M22 53.5H78V59.5H22Z" fill="#f0642d"/></svg><p id="houseLoad" role="status"></p><button id="houseRetry" class="second" data-t="houseRetry" hidden></button></div>
+  <section id="houseEnd">
+    <h2 id="endTitle"></h2><p id="endWho"></p>
+    <ol id="endList"></ol>
+    <p id="endCrown"></p><p id="endNote" role="status"></p>
+    <button id="endReady" class="plate"></button><button id="endLeave" class="quiet" data-t="leave"></button>
+  </section>
 </main>
 
 <main id="lobby" class="screen bay" hidden>

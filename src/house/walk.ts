@@ -6,6 +6,7 @@ import { Kit } from '../weapons/kit';
 import { makeModel } from '../weapons/models';
 import type { OwnWeapon } from '../weapons/rig';
 import { Body } from './body';
+import type { Arena } from './arena';
 import { World } from './world';
 
 const EYE = 1.62;
@@ -17,10 +18,24 @@ export class Walk {
   onLoad: (part: number) => void = () => {};
   onFirst: () => void = () => {};
   body!: Body;
+  /** The fight, when there is one. */
+  arena: Arena | null = null;
+  /** Standing still: before the start, while out, and when the round is over. */
+  frozen = false;
+  /** Lying on the floor. */
+  down = false;
+  /** Held down: the trigger. */
+  trigger = false;
+  private fallen = 0;
+  private firedAt = -9000;
+  private readonly back = new Spring(230, 17);
+  private readonly up = new Spring(150, 13);
+  private readonly knockX = new Spring(170, 13);
+  private readonly knockY = new Spring(170, 13);
   stats = '';
-  private readonly renderer: THREE.WebGLRenderer;
-  private readonly world: World;
-  private readonly camera = new THREE.PerspectiveCamera(70, 1, 0.05, 90);
+  readonly renderer: THREE.WebGLRenderer;
+  readonly world: World;
+  readonly camera = new THREE.PerspectiveCamera(70, 1, 0.05, 90);
   private readonly hands = new THREE.Scene();
   private readonly handCam = new THREE.PerspectiveCamera(46, 1, 0.05, 20);
   private readonly holder = new THREE.Group();
@@ -33,6 +48,7 @@ export class Walk {
   private readonly keys = new Set<string>();
   private stick: { id: number; x: number; y: number; dx: number; dy: number } | null = null;
   private eye: { id: number; x: number; y: number } | null = null;
+  private shooter = -1;
   private turnX = 0;
   private turnY = 0;
   private raf = 0;
@@ -72,8 +88,17 @@ export class Walk {
     const o = { signal: this.stop.signal };
     const el = this.root;
     el.addEventListener('pointerdown', (e) => {
-      if ((e.target as Element).closest('button')) return;
+      const at = e.target as Element;
+      if (at.closest('button, #houseParty, #houseEnd')) return;
       el.setPointerCapture(e.pointerId);
+      const fire = !!at.closest('#houseFire');
+      // The thumb on the trigger may also aim. A mouse shoots with its button.
+      if (this.arena && (fire || e.pointerType === 'mouse')) {
+        this.shooter = e.pointerId;
+        this.trigger = true;
+        this.eye ??= { id: e.pointerId, x: e.clientX, y: e.clientY };
+        return;
+      }
       const left = e.pointerType === 'touch' && e.clientX < innerWidth * 0.46 && e.clientY > innerHeight * 0.3;
       if (left && !this.stick) {
         this.stick = { id: e.pointerId, x: e.clientX, y: e.clientY, dx: 0, dy: 0 };
@@ -94,7 +119,8 @@ export class Walk {
         }
         this.drawStick();
       } else if (this.eye?.id === e.pointerId) {
-        const k = 0.0052;
+        // Slower over a rival, so that a thumb can stay on them.
+        const k = 0.0052 * (this.arena?.onTarget ? 0.62 : 1);
         const [dx, dy] = [(e.clientX - this.eye.x) * k, (e.clientY - this.eye.y) * k];
         [this.eye.x, this.eye.y] = [e.clientX, e.clientY];
         this.body.look(dx, dy * 0.8);
@@ -109,6 +135,7 @@ export class Walk {
         this.drawStick();
       }
       if (this.eye?.id === e.pointerId) this.eye = null;
+      if (this.shooter === e.pointerId) this.release();
     };
     el.addEventListener('pointerup', up, o);
     el.addEventListener('pointercancel', up, o);
@@ -119,6 +146,26 @@ export class Walk {
     document.addEventListener('visibilitychange', () => (document.hidden ? this.pause() : this.play()), o);
   }
 
+  private release() {
+    this.shooter = -1;
+    this.trigger = false;
+  }
+
+  /** Hit from this angle, seen from the way the player looks. */
+  jolt(angle: number) {
+    if (prefs.lessShake) return;
+    this.knockX.push(-Math.sin(angle) * 1.5);
+    this.knockY.push(Math.cos(angle) * 1.3);
+  }
+
+  /** The weapon in the player's own hands kicks. */
+  kick() {
+    this.firedAt = performance.now();
+    this.back.push(1.9 * this.model.recoil.back);
+    this.up.push(1.5 * this.model.recoil.up);
+    this.model.onFire();
+  }
+
   private first() {
     if (!this.moved) this.onFirst();
     this.moved = true;
@@ -127,6 +174,7 @@ export class Walk {
   private letGo() {
     this.keys.clear();
     this.stick = this.eye = null;
+    this.release();
     this.drawStick();
   }
 
@@ -168,7 +216,9 @@ export class Walk {
     const bob = prefs.lessShake ? 0 : b.speed;
     const phase = (b.walked / STRIDE) * Math.PI;
     this.camera.position.set(b.x + Math.cos(b.yaw) * Math.sin(phase) * 0.011 * bob, EYE - Math.abs(Math.cos(phase)) * 0.026 * bob + 0.013 * bob, b.z - Math.sin(b.yaw) * Math.sin(phase) * 0.011 * bob);
-    this.camera.rotation.set(b.pitch, b.yaw, 0, 'YXZ');
+    const f = this.fallen;
+    this.camera.position.y += (0.34 - this.camera.position.y) * f;
+    this.camera.rotation.set(b.pitch * (1 - f) + 0.25 * f + (prefs.lessShake ? 0 : this.up.x * 0.02) + this.knockY.x, b.yaw, f * 0.75 + this.knockX.x, 'YXZ');
     this.camera.updateMatrixWorld();
     const room = this.world.roomAt(b.x, b.z);
     if (room >= 0 && room !== this.room) {
@@ -180,10 +230,12 @@ export class Walk {
     const h = this.holder;
     h.scale.setScalar(this.handCam.aspect < 1 ? 0.76 : 0.72);
     h.position.set(this.rest.x - this.swayX.x * 0.05 + Math.sin(phase) * 0.014 * b.speed, this.rest.y + breath + this.swayY.x * 0.03 - Math.abs(Math.cos(phase)) * 0.016 * b.speed, this.rest.z);
+    h.position.z += this.back.x * 0.55;
+    h.position.y -= this.fallen * 0.9;
     h.lookAt(0.05, 0.25, -9);
     h.rotateY(Math.PI);
     h.rotateY(this.swayX.x * 0.08);
-    h.rotateX(this.swayY.x * 0.06);
+    h.rotateX(this.swayY.x * 0.06 + this.up.x * 0.32);
   }
 
   private readonly frame = (now: number) => {
@@ -201,7 +253,13 @@ export class Walk {
       side += this.stick.dx * g;
       ahead -= this.stick.dy * g;
     }
+    if (this.frozen) side = ahead = 0;
     this.body.move(dt, side, ahead);
+    this.fallen += ((this.down ? 1 : 0) - this.fallen) * (this.down ? 1 - Math.exp(-dt * 7) : 1);
+    this.back.step(dt);
+    this.up.step(dt);
+    this.knockX.step(dt);
+    this.knockY.step(dt);
     if (this.body.speed > 0.2) this.first();
     const steps = Math.floor(this.body.walked / STRIDE);
     if (steps !== this.steps) {
@@ -211,9 +269,10 @@ export class Walk {
     this.swayX.step(dt, clamp((this.turnX / Math.max(dt, 0.004)) * 0.35, -1, 1));
     this.swayY.step(dt, clamp((this.turnY / Math.max(dt, 0.004)) * 0.35, -1, 1));
     this.turnX = this.turnY = 0;
-    this.model.pose({ now, dt, charge: 1, heat: 0, hot: false, since: 9000 });
+    this.model.pose({ now, dt, charge: clamp((now - this.firedAt) / 500), heat: 0, hot: false, since: now - this.firedAt });
     this.place(now);
     this.world.look(this.camera);
+    this.arena?.frame(dt, now, this);
     this.renderer.info.autoReset = false;
     this.renderer.info.reset();
     this.renderer.clear();
@@ -240,6 +299,7 @@ export class Walk {
   dispose() {
     this.stop.abort();
     this.pause();
+    this.arena?.dispose();
     this.world.dispose();
     this.hands.environment = null;
     this.renderer.dispose();

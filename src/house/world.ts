@@ -69,6 +69,32 @@ radiance += textureLod(envMap, envMapRotation * toPicture(ray), roughnessToMip(m
 irradiance += baked * PI;
 `;
 
+const MOVING_HEAD = `
+varying float vHigh;
+varying vec3 vAt;
+uniform vec3 flashAt;
+uniform float flash;
+uniform samplerCube envB;
+uniform float mixB, glow;
+uniform vec3 flipA, flipB;
+#ifdef USE_ENVMAP
+vec3 toPicture(vec3 d) { return vec3(-d.z, d.y, d.x); }
+vec3 around(vec3 d, float lod) {
+  vec3 c = textureLod(envMap, envMapRotation * toPicture(d * flipA), lod).rgb;
+  return mixB > 0. ? mix(c, textureLod(envB, envMapRotation * toPicture(d * flipB), lod).rgb, mixB) : c;
+}
+#endif
+`;
+/** People take their light from the picture of the room, a little darker towards the floor. */
+const MOVING = `
+vec3 out3 = transformNormalByInverseViewMatrix(geometryNormal, viewMatrix);
+float shade = mix(.62, 1., smoothstep(0., .9, vHigh));
+irradiance += around(out3, ENVMAP_MAX_LOD) * PI * shade * 1.15;
+vec3 ray = reflect(-geometryViewDir, geometryNormal);
+ray = transformDirectionByInverseViewMatrix(normalize(mix(ray, geometryNormal, pow4(material.roughness))), viewMatrix);
+radiance += around(ray, roughnessToMip(material.roughness)) * shade;
+`;
+
 const TABLE = 33;
 const TONE_HEAD = `
 uniform highp sampler3D tone;
@@ -338,6 +364,49 @@ export class World {
     m.customProgramCacheKey = () => `house ${p.lit} ${lite}`;
     this.garbage.push(m);
     return m;
+  }
+
+  /** Lights something that moves through the house: a person or what they hold. The material's envMap is the room they are in. */
+  dress(m: THREE.MeshStandardMaterial, own: Record<'envB' | 'mixB' | 'flipA' | 'flipB' | 'glow' | 'flash' | 'flashAt', { value: unknown }>) {
+    m.envMap = this.envs[0];
+    m.onBeforeCompile = (s) => {
+      Object.assign(s.uniforms, own);
+      s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nvarying float vHigh;\nvarying vec3 vAt;')
+        .replace('#include <project_vertex>', '#include <project_vertex>\nvAt = (modelMatrix * vec4(transformed, 1.)).xyz;\nvHigh = vAt.y;');
+      s.fragmentShader = s.fragmentShader
+        .replace('void main() {', MOVING_HEAD + 'void main() {')
+        .replace('#include <lights_fragment_maps>', MOVING)
+        .replace('#include <opaque_fragment>', `float rim = pow(1. - clamp(dot(normal, normalize(vViewPosition)), 0., 1.), 2.2);
+          if (flash > .003) {
+            vec3 way = flashAt - vAt;
+            float near = max(dot(way, way), .03);
+            float lit = max(0., dot(transformNormalByInverseViewMatrix(normal, viewMatrix), way / sqrt(near)) * .75 + .25);
+            outgoingLight += diffuseColor.rgb * vec3(1., .66, .36) * flash * lit / (near * 2.2 + .12);
+          }
+          outgoingLight += vec3(.05, .75, 1.) * glow * (rim * 1.6 + .08);\n#include <opaque_fragment>`);
+      this.develop(s);
+    };
+    m.customProgramCacheKey = () => 'moving';
+  }
+
+  /** The surface a line meets first, among the rooms on show. */
+  touch(ray: THREE.Raycaster): { point: THREE.Vector3; normal: THREE.Vector3; distance: number } | null {
+    let best: THREE.Intersection | null = null;
+    for (const { group } of this.shown) {
+      if (!group.visible) continue;
+      const [h] = ray.intersectObject(group, true);
+      if (h?.face && (!best || h.distance < best.distance)) best = h;
+    }
+    if (!best) return null;
+    const normal = best.face!.normal.clone().transformDirection(best.object.matrixWorld);
+    if (normal.dot(ray.ray.direction) > 0) normal.negate();
+    return { point: best.point, normal, distance: best.distance };
+  }
+
+  /** Whether the room at this place is being drawn. */
+  shows(x: number, z: number) {
+    const r = this.roomAt(x, z);
+    return r < 0 || this.shown[r].group.visible;
   }
 
   /** Replaces the usual tone mapping of a material with the colour table. */

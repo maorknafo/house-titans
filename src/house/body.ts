@@ -35,6 +35,11 @@ export class Body {
     return this.free.some(inside) && !this.solid.some(inside);
   }
 
+  put(x: number, z: number, yaw = this.yaw) {
+    [this.x, this.z, this.yaw] = [x, z, yaw];
+    this.vx = this.vz = this.speed = 0;
+  }
+
   look(dx: number, dy: number) {
     this.yaw -= dx;
     this.pitch = clamp(this.pitch - dy, -1.35, 1.35);

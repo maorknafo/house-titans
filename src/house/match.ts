@@ -1,0 +1,386 @@
+import { buzz } from '../device';
+import { accuracy, type Clocks, clocks, outcome, titleOf } from '../hud';
+import { t } from '../i18n';
+import type { HitEvent, NetError, Player, Room, RoomState } from '../net';
+import { prefs } from '../prefs';
+import { sfx } from '../sound';
+import type { OwnWeapon } from '../weapons/rig';
+import { Arena } from './arena';
+import { Link } from './link';
+import { COLORS } from './people';
+import type { Walk } from './walk';
+
+const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
+const JITTER_MS = 60;
+type Phase = 'alone' | 'lobby' | 'count' | 'live' | 'over';
+
+/** A round between friends in a random house: what the screen shows, and what happens when. The server decides. */
+export class Match {
+  /** Set by the page, which owns the room and the houses. */
+  weapon: () => OwnWeapon = () => 'pulse';
+  private s: RoomState | null = null;
+  private walk: Walk | null = null;
+  private arena: Arena | null = null;
+  private link: Link | null = null;
+  private clock: Clocks | null = null;
+  private phase: Phase = 'alone';
+  /** The finished round stays on screen when the room changes. */
+  private ended: RoomState | null = null;
+  private pending: { x: number; z: number; yaw: number } | null = null;
+  private lastShot = -1e9;
+  private streak = 0;
+  private streakAt = 0;
+  private second = -1;
+  private asked = 0;
+  private noteTimer = 0;
+  private wasOut = false;
+  private busy = false;
+  private loading = 0;
+
+  constructor(private readonly room: Room) {
+    $('partyReady').addEventListener('click', () => void this.ready());
+    $('endReady').addEventListener('click', () => void this.ready());
+    window.setInterval(() => this.tick(), 100);
+  }
+
+  private get me() {
+    return this.s?.players.find((p) => p.id === this.room.me);
+  }
+  private player(id: string) {
+    return this.s?.players.find((p) => p.id === id);
+  }
+  private color(p: Player) {
+    return COLORS[(p.slot - 1) % COLORS.length];
+  }
+  private get out() {
+    return this.phase === 'live' && !!this.clock && performance.now() < (this.clock.out[this.room.me] ?? 0);
+  }
+  get stats() {
+    return this.link?.stats ?? '';
+  }
+
+  /** A house is on its way: 0 to 1. The results show it on the button. */
+  progress(part: number) {
+    this.loading = part;
+    this.render();
+  }
+
+  /** The house of the room is ready to walk in. */
+  enter(walk: Walk, lite: boolean) {
+    this.walk = walk;
+    this.loading = 1;
+    if (!this.s) return;
+    this.link ??= this.connect();
+    const arena = (this.arena = walk.arena = new Arena(walk, this.link, lite));
+    arena.onAim = (on) => $('houseAim').classList.toggle('on', on && this.phase === 'live');
+    arena.onTrigger = () => void this.shoot();
+    arena.onReady = () => this.render();
+    arena.set(this.s.players, this.room.me);
+    if (this.pending) this.put();
+    this.follow();
+  }
+
+  /** The house is being replaced; the room and its connections stay. */
+  empty() {
+    this.walk = this.arena = null;
+    this.loading = 0;
+    this.render();
+  }
+
+  private connect() {
+    const link = new Link(this.room, (id) => !!this.player(id));
+    link.me = () => {
+      const b = this.pending ?? this.walk?.body ?? { x: 1, z: -1, yaw: 0 };
+      return { x: b.x, z: b.z, yaw: b.yaw, pitch: this.walk?.body?.pitch ?? 0, shots: this.arena?.shots ?? 0, end: this.arena?.end ?? [0, 0, 0] };
+    };
+    link.onPut = (x, z, yaw) => {
+      this.pending = { x, z, yaw };
+      // Those who are out stay where they fell until they return.
+      if (!this.out) this.put();
+    };
+    link.onShot = (id, end) => this.phase === 'live' && this.arena?.shot(id, end);
+    return link;
+  }
+
+  private put() {
+    if (!this.walk?.body || !this.pending) return;
+    this.walk.body.put(this.pending.x, this.pending.z, this.pending.yaw);
+    this.walk.body.pitch = -0.04;
+    this.pending = null;
+  }
+
+  state(s: RoomState) {
+    this.s = s;
+    // The last look at a round is its result. A new house may already be on the way.
+    if (s.phase === 'over') this.ended = s;
+    this.clock = clocks(s);
+    this.arena?.set(s.players, this.room.me);
+    this.follow();
+  }
+
+  leave() {
+    this.link?.close();
+    this.link = null;
+    this.arena?.dispose();
+    if (this.walk) this.walk.arena = null;
+    this.arena = this.walk = this.s = this.ended = this.clock = this.pending = null;
+    this.phase = 'alone';
+    this.lastShot = -1e9;
+    this.render();
+  }
+
+  /** Moves the screen to where the room is. */
+  private follow() {
+    const { s } = this;
+    if (!s) return;
+    const now = performance.now();
+    const next: Phase = s.phase === 'live' ? (this.clock!.start > now + 30 ? 'count' : 'live') : s.phase === 'over' ? 'over' : this.phase === 'over' ? 'over' : 'lobby';
+    const was = this.phase;
+    this.phase = next;
+    if (next !== was) {
+      this.second = -1;
+      this.streak = 0;
+      this.wasOut = false;
+      if (next === 'count') {
+        this.ended = null;
+        $('houseFeed').replaceChildren();
+        sfx.giant();
+      }
+      if (next === 'over' && this.ended && (was === 'live' || was === 'count')) {
+        const me = this.ended.players.find((p) => p.id === this.room.me);
+        if (me) sfx.over(outcome(this.ended, me));
+        buzz([80, 60, 160]);
+      }
+    }
+    if (this.link) this.link.live = next === 'live' || next === 'count';
+    this.tick();
+    this.render();
+  }
+
+  private tick() {
+    const { s, clock, walk, phase } = this;
+    if (!s || !clock) return;
+    const now = performance.now();
+    if (phase === 'count' && now >= clock.start) {
+      this.phase = 'live';
+      this.big(t('go'));
+      sfx.go();
+      buzz([120]);
+      this.render();
+    }
+    const out = this.out;
+    if (this.phase === 'live') {
+      if (this.wasOut && !out) {
+        this.put();
+        sfx.back();
+        buzz([60]);
+      }
+      if (out !== this.wasOut) {
+        this.wasOut = out;
+        this.render();
+      }
+    }
+    for (const p of s.players) this.arena?.mood(p.id, this.phase === 'live' && now < clock.out[p.id], this.phase === 'live' && now < clock.safe[p.id]);
+    if (walk) {
+      walk.frozen = this.phase === 'count' || this.phase === 'over' || out;
+      walk.down = out;
+    }
+    const at = this.phase === 'count' ? clock.start : clock.end;
+    const left = Math.max(0, Math.ceil((at - now) / 1000));
+    if (this.phase === 'count' && left !== this.second) {
+      this.big(String(left));
+      sfx.beep();
+    }
+    if (this.phase === 'live') {
+      $('houseClock').textContent = `${Math.floor(left / 60)}:${String(left % 60).padStart(2, '0')}`;
+      $('houseClock').classList.toggle('last', left <= 10);
+      if (left <= 10 && left > 0 && left !== this.second) sfx.beep();
+      if (out) $('houseOutLeft').textContent = String(Math.ceil((clock.out[this.room.me] - now) / 1000));
+      const safe = !out && now < clock.safe[this.room.me];
+      $('houseSafe').textContent = safe ? t('safe', Math.ceil((clock.safe[this.room.me] - now) / 1000)) : '';
+      if (!left && now - this.asked > 700) {
+        this.asked = now;
+        void this.room.sync();
+      }
+      const me = this.me;
+      if (me) this.vitals(out ? 0 : me.health || me.full, me.full);
+    }
+    this.second = left;
+  }
+
+  private vitals(health: number, full: number) {
+    const bar = $('houseBarIn');
+    bar.style.transform = `scaleX(${health / full})`;
+    $('houseHealth').textContent = String(health);
+    $('house').classList.toggle('low', health > 0 && health <= full * 0.4);
+  }
+
+  private big(text: string) {
+    const e = $('houseBig');
+    e.textContent = text;
+    e.getAnimations().forEach((a) => a.cancel());
+    e.animate([{ opacity: 0, transform: 'scale(1.6)' }, { opacity: 1, transform: 'none', offset: 0.18 }, { opacity: 1, offset: 0.7 }, { opacity: 0 }], { duration: 950, easing: 'ease-out', fill: 'forwards' });
+  }
+
+  private note(text: string, good = false) {
+    const e = $('houseNote');
+    e.textContent = text;
+    e.className = good ? 'good' : '';
+    clearTimeout(this.noteTimer);
+    this.noteTimer = window.setTimeout(() => (e.textContent = ''), 850);
+  }
+
+  private async shoot() {
+    const { clock, me, arena } = this;
+    const now = performance.now();
+    if (this.phase !== 'live' || this.out || !clock || !me || !arena || now >= clock.end || now - this.lastShot < me.cooldownMs + JITTER_MS) return;
+    this.lastShot = now;
+    const shot = arena.shoot(this.weapon());
+    const them = shot.target ? this.player(shot.target) : undefined;
+    const guarded = !!them && now < clock.safe[them.id];
+    if (guarded) {
+      sfx.miss();
+      this.note(t('targetSafe', them.name));
+    } else if (them) {
+      this.streak = now - this.streakAt < 3500 ? this.streak + 1 : 1;
+      this.streakAt = now;
+      arena.hit(them.id, shot.x, shot.z);
+      sfx.impact(this.streak, this.weapon());
+      buzz([25, 30, 55]);
+      this.note(this.streak > 1 ? t('streak', this.streak) : t('hit'), true);
+      $('houseAim').animate([{ transform: 'scale(1.35)' }, { transform: 'none' }], 180);
+    } else this.streak = 0;
+    try {
+      const r = await this.room.fire(shot.target, shot.x, shot.z, shot.dir, shot.end, shot.seen);
+      if (them && !guarded && !r.ok) this.note(t('notCounted'));
+    } catch (e) {
+      if (them) this.note(t('noLink'));
+      if ((e as NetError).code === 'gone') void this.room.sync();
+    }
+  }
+
+  hit(h: HitEvent) {
+    if (this.phase !== 'live') return;
+    const [by, them] = [this.player(h.by), this.player(h.target)];
+    const mine = h.by === this.room.me;
+    const source = this.arena?.at(h.by);
+    if (h.target !== this.room.me && !mine && source) this.arena?.hit(h.target, source.x, source.z);
+    if (h.out && by && them) {
+      const li = document.createElement('li');
+      const name = (p: Player) => {
+        const b = document.createElement('b');
+        b.style.color = this.color(p);
+        b.textContent = p.name;
+        return b;
+      };
+      li.append(name(by), ` ✕ `, name(them));
+      $('houseFeed').append(li);
+      while ($('houseFeed').children.length > 3) $('houseFeed').firstElementChild!.remove();
+      window.setTimeout(() => li.remove(), 5000);
+    }
+    if (mine && h.out) {
+      sfx.eliminate();
+      buzz([60, 40, 200]);
+      this.big(t('elim'));
+    }
+    if (h.target !== this.room.me) return;
+    this.streak = 0;
+    sfx.hurt();
+    buzz([90, 40, 140]);
+    if (h.out) sfx.shieldBreak();
+    // An arc on the side the shot came from.
+    const from = this.link?.tracks.get(h.by);
+    const body = this.walk?.body;
+    if (from?.known && body) {
+      const p = from.read(performance.now());
+      const angle = Math.atan2(-(p.x - body.x), -(p.z - body.z)) - body.yaw;
+      this.walk?.jolt(angle);
+      const arc = $('houseHurt');
+      arc.style.rotate = `${-angle}rad`;
+      arc.getAnimations().forEach((a) => a.cancel());
+      arc.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 1100, easing: 'ease-in' });
+    }
+    $('houseRed').animate([{ opacity: prefs.lessFlash ? 0.35 : 0.85 }, { opacity: 0 }], { duration: 480, easing: 'ease-out' });
+  }
+
+  private async ready() {
+    if (this.busy || !this.s) return;
+    // The others may have left while the results were on screen.
+    if (this.s.phase !== 'live' && this.s.players.length < 2) {
+      this.phase = 'lobby';
+      this.ended = null;
+      return this.render();
+    }
+    this.busy = true;
+    try {
+      await this.room.ready(!this.me?.ready);
+    } catch {
+      this.note(t('noLink'));
+    } finally {
+      this.busy = false;
+      this.render();
+    }
+  }
+
+  /** Draws everything that is not on a clock. */
+  render() {
+    const { s, phase } = this;
+    const root = $('house');
+    root.dataset.phase = phase;
+    root.classList.toggle('out', this.out);
+    if (!s) return;
+    const me = this.me;
+    const ready = s.players.filter((p) => p.ready).length;
+    const here = this.loading >= 1 && !!this.arena?.everyoneHere;
+    const chip = (p: Player, text: string) => {
+      const li = document.createElement('li');
+      li.style.setProperty('--c', this.color(p));
+      li.classList.toggle('me', p.id === me?.id);
+      li.classList.toggle('rdy', p.ready);
+      const name = document.createElement('span');
+      name.textContent = p.name;
+      const b = document.createElement('b');
+      b.textContent = text;
+      li.append(name, b);
+      return li;
+    };
+    const waiting = (alone: string) => (s.players.length < 2 ? alone : ready ? t('readyCount', ready, s.players.length) : '');
+    if (phase === 'lobby') {
+      $('partyCode').textContent = s.code;
+      $('partyList').replaceChildren(...s.players.map((p) => chip(p, !p.online ? t('offline') : p.ready ? t('ready') : p.title !== null ? titleOf(p) : p.id === me?.id ? t('thisPhone') : t('inRoom'))));
+      $('partyNote').textContent = waiting(t('partyAlone')) || t('partyRule');
+      const b = $<HTMLButtonElement>('partyReady');
+      b.hidden = s.players.length < 2;
+      b.disabled = !here && !me?.ready;
+      b.textContent = t(me?.ready ? 'notReady' : 'imReady');
+    }
+    if (phase === 'count' || phase === 'live') {
+      $('houseScore').replaceChildren(...[...s.players].sort((a, b) => b.elims - a.elims || a.slot - b.slot).map((p) => chip(p, String(p.elims))));
+    }
+    if (phase === 'over' && this.ended) {
+      const was = this.ended;
+      const mine = was.players.find((p) => p.id === this.room.me);
+      const how = mine ? outcome(was, mine) : 'draw';
+      $('houseEnd').className = how;
+      $('endTitle').textContent = t(how);
+      const winner = was.players.find((p) => p.id === was.winner);
+      $('endWho').textContent = winner && winner !== mine ? t('winnerIs', winner.name) : '';
+      $('endList').replaceChildren(...[...was.players].sort((a, b) => b.elims - a.elims || b.hits - a.hits).map((p) => {
+        const li = chip(p, String(p.elims));
+        const small = document.createElement('small');
+        small.textContent = t('vsLine', p.hits, accuracy(p));
+        li.append(small);
+        const now = s.players.find((q) => q.id === p.id);
+        li.classList.toggle('rdy', !!now?.ready);
+        return li;
+      }));
+      const loser = [...s.players, ...was.players].find((p) => p.title !== null);
+      $('endCrown').textContent = loser ? `${titleOf(loser)}: ${loser.name}` : '';
+      const b = $<HTMLButtonElement>('endReady');
+      const alone = s.players.length < 2;
+      b.disabled = !alone && !here && !me?.ready;
+      b.textContent = alone ? t('back') : !here ? t('nextHouse', Math.round(Math.min(0.99, this.loading) * 100)) : t(me?.ready ? 'cancel' : 'rematch');
+      $('endNote').textContent = waiting(t('leftAll'));
+    }
+  }
+}

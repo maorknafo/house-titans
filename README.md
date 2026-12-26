@@ -54,3 +54,13 @@ To rebuild, in an empty work folder (Python 3.13):
 5. `v/bin/python tools/house/write.py . public/house/2`
 
 `tools/house/rooms.py` holds the rooms and `parts.py` what they are made of. All rooms have the same size and openings, so any room fits next to any other. Scanned furniture, materials and the garden outside are from [Poly Haven](https://polyhaven.com) (CC0). Sofas, beds, kitchens, doors, windows and posters are made here. `tests/house.cjs` checks loading, touch, collisions and 240 houses.
+
+### Friends and fighting
+
+"Play with friends" inside a house opens a room with the usual code and link (`rooms.house` holds the number; null is a camera game). Everyone for themselves, up to six.
+
+- The server builds the walls of every house itself (`supabase/migrations/007_house.sql`) and decides every shot: line of sight, distance from the target, pace. `supabase/house.sql` is made by `node tools/house/server.mjs`; run it again whenever `public/house/2/house.json` changes, and load it before the migrations.
+- `src/house/link.ts`: every phone reports its place with an ordinary request (`house_move`), and phones on the same network also talk directly (WebRTC, without STUN or any other outside server). Movement never goes through Realtime, whose free quota is small.
+- `src/house/people.ts` animates and draws a person, `arena.ts` draws friends and shots, `match.ts` runs the round and its screens.
+- People and their movements are from [Microsoft Rocketbox](https://github.com/microsoft/Microsoft-Rocketbox) (MIT, licence in `public/house/people`). `v/bin/python tools/house/people.py <checkout> public/house/people` makes the files.
+- `tests/walls.mjs` compares phones and server in 9,999 houses and checks the rules. `tests/fight.cjs` plays with two browsers; `ROUTE=server` with `LAG=300` on `tests/server.mjs` is like two distant homes.

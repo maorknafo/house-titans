@@ -9,7 +9,7 @@ if (!['localhost', '127.0.0.1'].includes(host)) throw new Error('Local databases
 const db = new pg.Client({ connectionString: process.env.DATABASE_URL });
 await db.connect();
 await db.query('set client_min_messages = warning; drop schema if exists game cascade; drop schema if exists realtime cascade; drop schema public cascade; create schema public; grant usage on schema public to public');
-for (const f of ['tests/stub.sql', 'supabase/migrations/001_rooms.sql', 'supabase/rules.sql', 'supabase/migrations/002_match.sql', 'supabase/migrations/003_hunt.sql', 'supabase/migrations/004_stations.sql', 'supabase/migrations/005_rivals.sql', 'supabase/migrations/006_clips.sql']) await db.query(await readFile(f, 'utf8'));
+for (const f of ['tests/stub.sql', 'supabase/migrations/001_rooms.sql', 'supabase/rules.sql', 'supabase/migrations/002_match.sql', 'supabase/migrations/003_hunt.sql', 'supabase/migrations/004_stations.sql', 'supabase/migrations/005_rivals.sql', 'supabase/migrations/006_clips.sql', 'supabase/house.sql', 'supabase/migrations/007_house.sql']) await db.query(await readFile(f, 'utf8'));
 
 const call = async (fn, ...args) => {
   await db.query('begin; set local role anon');

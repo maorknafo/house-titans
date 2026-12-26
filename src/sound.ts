@@ -220,6 +220,27 @@ const fire: Record<WeaponId, (d: number) => void> = {
   },
 };
 
+/** Plays something as if it came from elsewhere in the house: quieter with distance, and from its side. */
+export function from(volume: number, side: number, play: () => void) {
+  if (!ctx || volume < 0.02) return;
+  const was = [dry, room];
+  const [near, echo] = was.map((to, i) => {
+    const g = ctx!.createGain();
+    // Far sounds keep more of their echo.
+    g.gain.value = i ? Math.sqrt(volume) : volume;
+    const pan = ctx!.createStereoPanner();
+    pan.pan.value = side * (i ? 0.4 : 0.85);
+    g.connect(pan).connect(to);
+    return g;
+  });
+  [dry, room] = [near, echo];
+  try {
+    play();
+  } finally {
+    [dry, room] = was;
+  }
+}
+
 export const sfx = {
   /** Interface: a relay click, a hatch sliding, and the heavy door for Play. */
   tap() {
@@ -234,6 +255,32 @@ export const sfx = {
     noise('lowpass', (tiles ? 1500 : 620) * k, 120, 0.075, { gain: tiles ? 0.13 : 0.2, echo: tiles ? 0.25 : 0.12 });
     osc('sine', 105 * k, 52, 0.07, { gain: 0.16 });
     noise('bandpass', (tiles ? 3300 : 1300) * k, 700, 0.03, { gain: 0.045, at: 0.055, echo: 0.1 });
+  },
+  /** Someone falls to the floor. */
+  thud() {
+    if (!ctx) return;
+    osc('sine', 88, 34, 0.24, { gain: 0.75, echo: 0.2 });
+    noise('lowpass', 700, 90, 0.2, { gain: 0.5, echo: 0.3 });
+    noise('lowpass', 420, 80, 0.16, { gain: 0.3, at: 0.13, echo: 0.2 });
+  },
+  clatter() {
+    if (!ctx) return;
+    noise('bandpass', 1700, 500, 0.05, { gain: 0.35, echo: 0.4 });
+    metal(310, 0.2, { gain: 0.16, echo: 0.5 });
+    metal(470, 0.12, { gain: 0.08, at: 0.07, echo: 0.4 });
+  },
+  /** A shot burns into a wall or a piece of furniture. */
+  strike() {
+    if (!ctx) return;
+    noise('bandpass', 2400, 420, 0.07, { gain: 0.55, echo: 0.4 });
+    noise('highpass', 5200, 3000, 0.32, { gain: 0.09, attack: 0.02 });
+    osc('sine', 190, 60, 0.09, { gain: 0.3 });
+  },
+  /** One passes close by. */
+  whizz() {
+    if (!ctx) return;
+    noise('bandpass', 4200, 900, 0.16, { gain: 0.5, attack: 0.03, echo: 0.3 }, 5);
+    osc('sawtooth', 1500, 260, 0.15, { gain: 0.07, echo: 0.4 });
   },
   slide() {
     if (!ctx) return;

@@ -10,6 +10,7 @@ import { accuracy, type Clocks, clocks, outcome, renderHud, renderResults, showT
 import { type HitEvent, NetError, type Player, Room, type RoomState } from './net';
 import type { Hangar } from './home/hangar';
 import { design, randomHouse, validHouse } from './house/layout';
+import type { Match } from './house/match';
 import type { Walk } from './house/walk';
 import { firstLang, type Key, lang, setLang, t } from './i18n';
 import { logo } from './logo';
@@ -129,12 +130,20 @@ async function enter(action: () => Promise<void>) {
     history.replaceState(null, '', location.pathname + location.search);
     document.body.classList.remove('invited');
     setNote('');
-    openLobby();
+    enterRoom();
   } catch (e) {
     setNote(netText(e));
   } finally {
     busy = false;
   }
+}
+
+/** The room says where it plays: in a random house, or in a real one with the camera. */
+function enterRoom() {
+  if (state!.house === null) return openLobby();
+  document.querySelectorAll('dialog').forEach((d) => d.close());
+  if (!walk || houseNo !== state!.house) void openHouse(state!.house);
+  else void joinHouse();
 }
 
 const inviteUrl = () => `${location.origin}${location.pathname}#r=${state?.code}`;
@@ -333,6 +342,13 @@ scanner.onStation = async (n) => {
 };
 
 room.onState = (s) => {
+  if (s.house !== null) {
+    state = s;
+    match?.state(s);
+    // Another house was chosen, or the round is over and the next one is ready to be built.
+    if (!$('house').hidden && s.house !== houseNo) void openHouse(s.house);
+    return;
+  }
   const before = state?.players ?? [];
   const taken = state?.beacons ?? [];
   const was = state;
@@ -360,9 +376,15 @@ room.onState = (s) => {
   if (gone && mode !== 'over') say(t('leftRoom', gone.name), '', 2200);
   renderCheck();
 };
-room.onHit = (h) => onHit(h);
-room.onLink = (ok) => $('link').toggleAttribute('hidden', ok);
-room.onGone = () => goHome(t('gone'));
+room.onHit = (h) => (state?.house ? match?.hit(h) : onHit(h));
+room.onLink = (ok) => {
+  $('link').toggleAttribute('hidden', ok);
+  $('house').classList.toggle('offline', !ok && !!state?.house);
+};
+room.onGone = () => {
+  leaveHouse();
+  goHome(t('gone'));
+};
 
 // ---------- Camera session ----------
 
@@ -1093,17 +1115,46 @@ let walk: Walk | null = null;
 let houseJob = 0;
 /** The house on show. Its number says everything about it, so a link shows friends the same one. */
 let houseNo = 0;
+/** The fight in the house, once the friends' code was loaded. */
+let match: Match | null = null;
+
+/** Puts the friends of the room into the house on show. */
+async function joinHouse() {
+  const job = houseJob;
+  if (!match) {
+    const { Match } = await import('./house/match');
+    match ??= new Match(room);
+    match.weapon = () => chosen;
+    if ('__house' in window) Object.assign(window, { __match: match });
+  }
+  if (job !== houseJob || !walk?.body || !state?.house) return;
+  unlockVoice();
+  void keepAwake();
+  match.state(state);
+  match.enter(walk, quality >= 2);
+}
+
+/** Forgets the fight; the house itself is closed apart. */
+function leaveHouse() {
+  match?.leave();
+  allowSleep();
+  houseJob++;
+  walk?.dispose();
+  walk = null;
+  houseNo = 0;
+}
 
 async function openHouse(no = randomHouse(houseNo)) {
   const job = ++houseJob;
   houseNo = no;
+  match?.empty();
   walk?.dispose();
   walk = null;
   closeHangar();
   show('house');
   $('boot').classList.add('done');
   unlockSound();
-  sfx.launch();
+  if (!state) sfx.launch();
   // The installed app is upright only; the house may also be played sideways.
   (screen.orientation as ScreenOrientation & { lock?(o: string): Promise<void> })?.lock?.('any').catch(() => {});
   const say = (text: string) => ($('houseLoad').textContent = text);
@@ -1111,17 +1162,27 @@ async function openHouse(no = randomHouse(houseNo)) {
   $('houseRetry').hidden = true;
   say(t('houseLoad', 0));
   $('houseShare').textContent = t('houseShare', no);
+  $('houseShare').hidden = !!state;
+  $('housePlay').hidden = !!state;
+  $('house').dataset.phase ??= 'alone';
   try {
     const { Walk } = await import('./house/walk');
     if (job !== houseJob) return;
     walk = new Walk($('house'), $('stick'), (rig?.target ?? 'pulse') as OwnWeapon, no, quality >= 2);
-    walk.onLoad = (part) => say(t('houseLoad', Math.round(part * 100)));
+    walk.onLoad = (part) => {
+      say(t('houseLoad', Math.round(part * 100)));
+      if (state) match?.progress(Math.min(0.99, part));
+    };
     walk.onFirst = () => $('house').classList.add('moved');
     if ('__house' in window) Object.assign(window, { __walk: walk, __design: design }); // For tests
     await walk.load();
     if (job !== houseJob) return;
     $('house').classList.remove('loading');
     say('');
+    if (state?.house) {
+      if (state.house !== no) return void openHouse(state.house);
+      await joinHouse();
+    }
   } catch (e) {
     if (job !== houseJob) return;
     console.warn('House unavailable', e);
@@ -1132,16 +1193,36 @@ async function openHouse(no = randomHouse(houseNo)) {
   }
 }
 function closeHouse() {
-  houseJob++;
-  walk?.dispose();
-  walk = null;
+  if (state) room.leave();
+  state = null;
+  leaveHouse();
   screen.orientation?.unlock?.();
   show('home');
   void openHangar();
 }
 $('openHouse').addEventListener('click', () => void openHouse());
 $('houseRetry').addEventListener('click', () => void openHouse(houseNo));
-$('houseNext').addEventListener('click', () => void openHouse());
+$('houseNext').addEventListener('click', () => {
+  if (!state) return void openHouse();
+  void room.house(randomHouse(houseNo)).catch(() => {});
+});
+$('housePlay').addEventListener('click', async () => {
+  if (busy || state || !walk) return;
+  busy = true;
+  $<HTMLButtonElement>('housePlay').disabled = true;
+  try {
+    await room.create(playerName(), houseNo);
+    $('housePlay').hidden = $('houseShare').hidden = true;
+    await joinHouse();
+  } catch (e) {
+    $('houseNote').textContent = netText(e);
+    setTimeout(() => ($('houseNote').textContent = ''), 2500);
+  } finally {
+    busy = false;
+    $<HTMLButtonElement>('housePlay').disabled = false;
+  }
+});
+$('endLeave').addEventListener('click', closeHouse);
 $('houseShare').addEventListener('click', async () => {
   const url = `${location.origin}${location.pathname}#h=${houseNo}`;
   try {
@@ -1152,7 +1233,7 @@ $('houseShare').addEventListener('click', async () => {
   } catch { /* the player closed the share sheet */ }
 });
 $('houseExit').addEventListener('click', closeHouse);
-window.setInterval(() => ($('houseStats').textContent = prefs.stats && walk ? walk.stats : ''), 500);
+window.setInterval(() => ($('houseStats').textContent = prefs.stats && walk ? `${walk.stats}\n${match?.stats ?? ''}` : ''), 500);
 
 let armoryLoop = 0;
 function spinArmory() {
@@ -1485,7 +1566,8 @@ function language(next: 'he' | 'en') {
   renderInstall();
   renderRivals();
   if (rig) nameWeapon(chosen);
-  if (state) {
+  if (state?.house) match?.render();
+  else if (state) {
     renderPlayers();
     renderClipButton();
     renderCheck();
@@ -1567,13 +1649,13 @@ $('rematch').addEventListener('click', async () => {
   }
 });
 $('retry').addEventListener('click', () => (state ? openLobby() : goHome()));
-$('invite').addEventListener('click', async () => {
+for (const id of ['invite', 'partyInvite']) $(id).addEventListener('click', async () => {
   const url = inviteUrl();
   try {
-    if (navigator.share) return await navigator.share({ title: 'House Titans', text: t('inviteText', state?.code ?? ''), url });
+    if (navigator.share) return await navigator.share({ title: 'House Titans', text: t(state?.house ? 'inviteHouse' : 'inviteText', state?.code ?? ''), url });
     await navigator.clipboard.writeText(url);
-    $('invite').textContent = t('copied');
-    setTimeout(() => ($('invite').textContent = t('invite')), 1800);
+    $(id).textContent = t('copied');
+    setTimeout(() => ($(id).textContent = t('invite')), 1800);
   } catch { /* the player closed the share sheet */ }
 });
 $('lockOn').addEventListener('click', () => {
@@ -1666,4 +1748,4 @@ const visiting = applyHouse();
 if (!visiting) void openHangar();
 window.addEventListener('hashchange', () => (applyInvite(), applyHouse()));
 // A fresh invitation wins over a seat left from an earlier room.
-if (!visiting && !document.body.classList.contains('invited')) void room.resume().then((ok) => ok && openLobby());
+if (!visiting && !document.body.classList.contains('invited')) void room.resume().then((ok) => ok && enterRoom());

@@ -13,6 +13,8 @@ const types = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/cs
 const server = http.createServer(async (req, res) => {
   const { pathname } = new URL(req.url, 'http://x');
   if (pathname.startsWith('/rest/v1/rpc/')) {
+    // As far as a real server: LAG=300 is a round trip across the world.
+    if (process.env.LAG) await new Promise((r) => setTimeout(r, Number(process.env.LAG)));
     let body = '';
     for await (const c of req) body += c;
     const args = Object.entries(JSON.parse(body || '{}'));

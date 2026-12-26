@@ -27,6 +27,8 @@ export type Prize = 'health' | 'charge';
 export interface Beacon { station: number; prize: Prize; by: string | null; opensIn: number; closesIn: number }
 export interface GameEvent { kind: 'blackout' | 'lava'; startsIn: number; endsIn: number }
 export interface RoomState {
+  /** Number of the random house, or null for a round in a real house with the camera. */
+  house: number | null;
   code: string; phase: 'lobby' | 'live' | 'over'; startsIn: number | null; endsIn: number | null; at: number;
   /** Three or more players hunt a Titan; two fight a duel. */
   mode: 'duel' | 'hunt'; maxPlayers: number; outMs: number;
@@ -39,6 +41,11 @@ export interface RoomState {
 export interface ScanResult { ok: boolean; prize?: Prize | 'ground'; reason?: string; state?: RoomState }
 export interface HitEvent { by: string; target: string; out: boolean; damage: number; was: Role; state: RoomState }
 export interface ShotResult { ok: boolean; hit?: boolean; out?: boolean; reason?: string; state?: RoomState }
+/** What the server tells a walking phone about itself and the others. Places are [x, z, yaw, pitch]. */
+export interface WalkReply {
+  jump: number; back: boolean; at: [number, number, number]; mail: { from: string; note: unknown }[] | null;
+  others: { id: string; at: [number, number, number, number]; age: number; jump: number; shots: number; shot: [number, number, number] | null }[];
+}
 interface Seat { player: string; secret: string; topic: string }
 
 /** `code` is a server rule such as "full", or "network" when the server was not reached. */
@@ -84,8 +91,8 @@ export class Room {
     return this.seat?.player ?? '';
   }
 
-  async create(name: string) {
-    this.sit(await rpc('create_room', { p_name: name, p_tag: myTag() }));
+  async create(name: string, house: number | null = null) {
+    this.sit(await rpc('create_room', { p_name: name, p_tag: myTag(), p_house: house }));
   }
 
   async join(code: string, name: string) {
@@ -187,6 +194,27 @@ export class Room {
   /** `target` is the player this phone recognised, or null for a miss. */
   async shoot(target: string | null) {
     const r = await rpc<ShotResult>('shoot', { ...this.auth(), p_target: target });
+    if (r.state) this.accept(r.state);
+    return r;
+  }
+
+  // ---------- The house of characters ----------
+
+  async house(no: number) {
+    this.accept(await rpc<RoomState>('set_house', { ...this.auth(), p_house: no }));
+  }
+
+  /** Says where this player is, and hears where the others are. */
+  walk(n: number, jump: number, x: number, z: number, yaw: number, pitch: number) {
+    return rpc<WalkReply>('house_move', { ...this.auth(), p_n: n, p_jump: jump, p_x: x, p_z: z, p_yaw: yaw, p_pitch: pitch });
+  }
+
+  pass(to: string, note: unknown) {
+    return rpc<null>('house_note', { ...this.auth(), p_to: to, p_note: note });
+  }
+
+  async fire(target: string | null, x: number, z: number, dir: number[], end: number[], seen: number[] | null) {
+    const r = await rpc<ShotResult>('house_shoot', { ...this.auth(), p_target: target, p_x: x, p_z: z, p_dir: dir, p_end: end, p_seen: seen });
     if (r.state) this.accept(r.state);
     return r;
   }

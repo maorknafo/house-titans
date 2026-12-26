@@ -9,7 +9,8 @@ const AFTER_MS = 3500;
 const KEEP_MS = 13000;
 /** Recording gives way to the game: a frame may take this long to capture, and the game may not fall under 30 a second. */
 const MAX_COST_MS = 12;
-const MAX_FRAME_MS = 33;
+/** Slightly over 33 ms: an iPhone in Low Power Mode draws exactly 30 a second and records well. */
+const MAX_FRAME_MS = 36;
 const MIN_FPS = 15;
 /** Test builds run on slow software drawing, so they may lift the limit. */
 const STRIKES = import.meta.env.VITE_SLOW_OK ? Infinity : 3;

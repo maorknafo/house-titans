@@ -38,7 +38,8 @@ const ENDING_MS = 1900;
 const MIN_GAP_MS = 30;
 const MESSAGE_MS = 750;
 const STREAK_MS = 3500;
-const SLOW_FRAME_S = 0.027;
+/** The aim is 60 frames a second; below about 48 the drawing gets lighter. */
+const SLOW_FRAME_S = 0.021;
 const calm = matchMedia('(prefers-reduced-motion: reduce)');
 
 const detector = new PersonDetector();
@@ -150,6 +151,7 @@ function openLobby() {
 
 function preload() {
   $('load').textContent = t('loadDetect');
+  detector.onPart = (part) => ($('load').textContent = `${t('loadDetect')} ${Math.round(part * 100)}%`);
   detector.load().then(
     () => ($('load').textContent = ''),
     () => ($('load').textContent = t('loadFail')),
@@ -162,14 +164,17 @@ function renderPlayers() {
   const rows = Array.from({ length: seats }, (_, i) => {
     const p = players[i];
     const li = document.createElement('li');
+    const name = document.createElement('span');
+    name.dir = 'auto';
+    li.append(name);
     if (!p) {
       li.className = 'empty';
-      li.textContent = t('waiting');
+      name.textContent = t('waiting');
       return li;
     }
     const tag = document.createElement('small');
     li.className = p.id === room.me ? 'me' : 'foe';
-    li.textContent = p.name;
+    name.textContent = p.name;
     tag.textContent = !p.online ? t('offline') : p.ready ? t('ready') : p.id === room.me ? t('thisPhone') : t('inRoom');
     if (p.ready) tag.className = 'rdy';
     else if (p.title !== null) {
@@ -456,7 +461,7 @@ async function detectLoop(id: number) {
     return;
   }
   clearTimeout(detectTimer);
-  detectTimer = window.setTimeout(() => void detectLoop(id), MIN_GAP_MS);
+  detectTimer = window.setTimeout(() => void detectLoop(id), quality < 3 ? MIN_GAP_MS : MIN_GAP_MS * 3);
 }
 
 // ---------- Who is under the crosshair ----------
@@ -594,15 +599,29 @@ function frame(now: number) {
   requestAnimationFrame(frame);
 }
 
-/** Sheds pixels and particles if the phone stays slow, so aiming remains smooth. */
+const QUALITY_STORE = 'house-titans-quality';
+/** 0 is full quality. 1 and 2 draw fewer pixels and particles, 3 also rests longer between detections. */
+let quality = 0;
+
+function setQuality(level: number) {
+  quality = level;
+  rig?.setQuality(level);
+  fx.setQuality(level);
+  document.body.classList.toggle('lite', level >= 2);
+}
+
+/** Steps down if the phone stays slow, so aiming remains smooth. */
 function watchSpeed(dt: number) {
   frameAvg += (dt - frameAvg) * 0.04;
-  slowFrames = frameAvg > SLOW_FRAME_S ? slowFrames + 1 : 0;
+  const limit = quality === 0 ? SLOW_FRAME_S : quality === 1 ? 0.027 : 0.036;
+  slowFrames = quality < 3 && frameAvg > limit ? slowFrames + 1 : 0;
   if (slowFrames < 60) return;
   slowFrames = -120;
   frameAvg = 0.016;
-  rig?.lowerQuality();
-  fx.lowerQuality();
+  setQuality(quality + 1);
+  try {
+    localStorage.setItem(QUALITY_STORE, String(quality));
+  } catch { /* storage unavailable */ }
 }
 
 // ---------- Match flow ----------
@@ -969,7 +988,7 @@ function renderDebug() {
     ['awake', status.wake],
     ['vibrate', status.vibrate],
     ['clip', recorder.on ? `${recorder.stats.fps.toFixed(0)} /s, ${recorder.stats.cost.toFixed(1)} ms` : recorder.tooSlow ? 'too slow' : 'off'],
-    ['frame', `${Math.round(frameAvg * 1000)} ms`],
+    ['frame', `${Math.round(frameAvg * 1000)} ms, q${quality}`],
   ];
   debug.replaceChildren(
     ...rows.flatMap(([k, v]) => {
@@ -1557,6 +1576,12 @@ try {
   saved = localStorage.getItem('house-titans-weapon');
 } catch { /* storage unavailable */ }
 pick(WEAPONS.find((w) => w === saved) ?? 'pulse');
+try {
+  // One step better than last time: the phone may have been hot or busy then.
+  setQuality(Math.min(3, Math.max(0, Number(localStorage.getItem(QUALITY_STORE) ?? 0) - 1 || 0)));
+} catch { /* storage unavailable */ }
+// Without it everything works, only slower to open.
+if (import.meta.env.PROD) void navigator.serviceWorker?.register('./sw.js').catch((e) => console.warn('No fast opening', e));
 $('logo').innerHTML = logo(['HOUSE', 'TITANS'], 'House Titans');
 applyPrefs();
 language(firstLang());

@@ -121,8 +121,8 @@ export class Effects {
   }
 
   /** Fewer particles and pixels when the phone cannot keep up. */
-  lowerQuality() {
-    this.density = 0.55;
+  setQuality(level: number) {
+    this.density = [1, 0.55, 0.4][Math.min(level, 2)];
     this.resize(this.w, this.h);
   }
 

@@ -12,12 +12,14 @@ export const onLook = (b: Box, { region, look }: Seen): Box => {
   const k = (look?.width ?? 0) / region.w;
   return { x: (b.x - region.x) * k, y: (b.y - region.y) * k, w: b.w * k, h: b.h * k, score: b.score };
 };
-type Reply = { ready?: string; id?: number; boxes?: Box[]; ms?: number; error?: string };
+type Reply = { part?: number; ready?: string; id?: number; boxes?: Box[]; ms?: number; error?: string };
 
 /** On-device person detection. Frames live in memory for one detection; nothing is stored or sent. */
 export class PersonDetector {
   engineName = '';
   lastMs = 0;
+  /** Download progress, from 0 to 1. */
+  onPart: (part: number) => void = () => {};
   private worker: Worker | null = null;
   private engine: Engine | null = null;
   private loading: Promise<void> | null = null;
@@ -47,7 +49,7 @@ export class PersonDetector {
       this.worker = null;
       const { Engine } = await import('./engine');
       this.canvas.width = this.canvas.height = 320;
-      this.engine = await Engine.create(base, () => this.canvas);
+      this.engine = await Engine.create(base, () => this.canvas, (part) => this.onPart(part));
       this.engineName = `${this.engine.delegate} page`;
     }
   }
@@ -62,6 +64,7 @@ export class PersonDetector {
         this.failAll(e.message);
       };
       w.onmessage = ({ data }: MessageEvent<Reply>) => {
+        if (data.part !== undefined) return this.onPart(data.part);
         if (data.id === undefined) {
           clearTimeout(timer);
           return data.ready ? resolve(data.ready) : reject(new Error(data.error));

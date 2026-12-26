@@ -111,7 +111,7 @@ h2{margin:0;font:900 30px/1.1 Titan,sans-serif;font-variation-settings:'wdth' 78
 #qr{width:min(38vw,146px)}#qr svg{display:block;width:100%}#qr path:first-child{fill:none}
 #roomCode{margin:8px 0 0;font:900 58px/1 Titan,sans-serif;font-variation-settings:'wdth' 78;letter-spacing:.1em;padding-inline-start:.1em}
 .pair{display:flex;gap:8px;margin:10px 0 14px}.pair .second{flex:1;min-height:48px;padding:0 10px;font-size:18px}
-#players{display:grid;grid-template-columns:1fr 1fr;gap:3px;margin:0;padding:0;list-style:none}
+#players{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:3px;margin:0;padding:0;list-style:none}
 #players li{display:flex;flex-direction:column;justify-content:center;min-width:0;height:72px;padding:0 14px;background:var(--plate);font:800 20px/1.25 Titan,sans-serif;border-bottom:4px solid var(--edge);overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
 #players .me{border-color:var(--charge)}#players .foe{border-color:var(--enemy)}
 #players .empty{background:#1a2a3080;color:var(--dim);font-size:16px;font-weight:500}
@@ -237,7 +237,7 @@ h2{margin:0;font:900 30px/1.1 Titan,sans-serif;font-variation-settings:'wdth' 78
 #lobby:has(.many) .house{padding-top:38px;width:196px}#lobby:has(.many) #qr{width:92px}#lobby:has(.many) #roomCode{font-size:36px;margin-top:4px}#lobby:has(.many) .tools{margin-bottom:-14px}#lobby:has(.many) .pair{margin:6px 0}#lobby:has(.many) .pair .second{min-height:44px;font-size:17px}#players.many li{height:44px;font-size:16px}#players.many small{font-size:12px}#lobby .goal{margin:8px 0 2px;font-size:16px}#lobby .rules{font-size:14px;line-height:1.25}#lobby .rules li{padding:1px 0}#lobby footer{padding-top:6px}}
 
 /* ---- Stations and events */
-#stationRooms{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:14px 0 0;padding:0;list-style:none;counter-reset:n}
+#stationRooms{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin:14px 0 0;padding:0;list-style:none;counter-reset:n}
 #stationRooms li{counter-increment:n;display:flex;align-items:center;background:var(--plate)}
 #stationRooms li::before{content:counter(n);flex:none;display:grid;place-items:end center;width:42px;height:46px;margin:5px;padding-bottom:6px;color:#141d20;background:var(--bone);font:900 22px/1 Titan,sans-serif;clip-path:polygon(50% 0,100% 30%,100% 100%,0 100%,0 30%)}
 select{flex:1;min-width:0;height:56px;border:0;border-radius:0;color:var(--text);background:none;font:700 17px Titan,sans-serif}select option{color:#141d20;background:var(--bone)}select:focus-visible{outline:2px solid var(--bone)}
@@ -286,3 +286,13 @@ select{flex:1;min-width:0;height:56px;border:0;border-radius:0;color:var(--text)
 @media(max-height:700px){#showClip{margin-top:8px;min-height:44px;font-size:16px}#show>*{height:46dvh}#clipSheet .plate{min-height:56px;font-size:24px}#lobby .pair .second{font-size:16px}}
 @media(prefers-reduced-motion:reduce){#rec i{animation:none}}
 @media(max-height:700px){#results{padding-top:calc(14px + env(safe-area-inset-top))}#results .house{padding:44px 0 8px;width:240px}#verdict{font-size:40px}#final b{font-size:58px}#results.duel #stats{margin:8px 0}#results.duel #stats :is(th,td){padding:4px}#results .quiet{min-height:40px;margin-top:2px}#results footer{padding-top:6px}}
+
+/* Final polish */
+#turn{position:fixed;inset:0;z-index:20;display:none;place-content:center;justify-items:center;gap:10px;background:var(--ink)}#turn svg{width:72px}#turn p{margin:0;font:800 22px/1.2 Titan,sans-serif}
+@media(orientation:landscape) and (max-height:480px) and (pointer:coarse){#turn{display:grid}}
+/* Weak phones: the filter runs on every camera frame, so night vision keeps only its colour. */
+.lite .blackout #cam{filter:none}
+#players span{overflow:hidden;white-space:nowrap;text-overflow:ellipsis;text-align:start}[dir=rtl] #players span{text-align:right}[dir=ltr] #players span{text-align:left}
+/* The smallest phones. */
+@media(max-height:600px){#lobby .house,#lobby:has(.many) .house{padding:32px 0 6px;width:176px}#lobby #qr,#lobby:has(.many) #qr{width:84px}#lobby #roomCode,#lobby:has(.many) #roomCode{margin-top:2px;font-size:32px}#players li{height:50px;font-size:17px}#lobby .goal{margin:6px 0 2px;font-size:15px}#lobby .rules{font-size:13px;line-height:1.3}#lobby .pair .second{min-height:42px}}
+@media(max-width:380px){#stationRooms select{font-size:15px;letter-spacing:-.01em}#stationRooms li::before{width:36px;margin:5px 4px}#players .empty{font-size:14px}}

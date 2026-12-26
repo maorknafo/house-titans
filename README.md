@@ -29,3 +29,9 @@ microphone is never opened, and unsaved clips are dropped at the next round. A p
 and offers a results card instead. `VITE_SLOW_OK=1` lifts that limit for test builds only.
 
 Video files are written with [Mediabunny](https://mediabunny.dev) and its AAC encoder (MPL-2.0, built on FFmpeg).
+
+## Speed
+
+- `public/sw.js` keeps the model, the runtime and the built files on the phone, so later visits open fast. The page itself always comes from the network first, so an update is never missed.
+- The game steps down through four quality levels when frames are slow (`watchSpeed` in `src/main.ts`) and tries one level better on the next visit. The last level also detects less often. The rules never change with quality.
+- `tests/opening.cjs` checks the second visit, opening without a network, small screens and a phone on its side.

@@ -32,7 +32,7 @@ const blank = () => {
 self.onmessage = async ({ data }: MessageEvent<{ base?: string; id?: number; frame?: ImageBitmap }>) => {
   try {
     if (data.base) {
-      engine = await Engine.create(data.base, blank);
+      engine = await Engine.create(data.base, blank, (part) => self.postMessage({ part }));
       self.postMessage({ ready: engine.delegate });
     } else if (data.frame) {
       const t0 = performance.now();

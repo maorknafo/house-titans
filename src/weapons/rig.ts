@@ -121,9 +121,8 @@ export class Rig {
   }
 
   /** Fewer pixels when the phone cannot keep up. */
-  lowerQuality() {
-    if (this.quality <= 1) return;
-    this.quality = Math.max(1, this.quality - 0.5);
+  setQuality(level: number) {
+    this.quality = [2, 1.5, 1][Math.min(level, 2)];
     this.resize(this.w, this.h);
   }
 

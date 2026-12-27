@@ -5,6 +5,8 @@ import { accuracy, type Clocks, clocks, outcome, tally, titleOf } from '../hud';
 import { type Key, t } from '../i18n';
 import { type Boost, type HitEvent, isBot, type NetError, type Player, type Room, type RoomState } from '../net';
 import { prefs } from '../prefs';
+import { FEATS, type Feats, finish, type Gain, look, readLook } from '../progress';
+import { badge, showGain } from '../ranks';
 import { record, rivalOf } from '../rivals';
 import { sfx } from '../sound';
 import type { OwnWeapon } from '../weapons/rig';
@@ -55,6 +57,12 @@ export class Match {
   private news = '';
   private dark = false;
   private rush = false;
+  /** What this player did in this round, for the missions. */
+  private feats: Feats = { ...FEATS };
+  private row = 0;
+  private gain: Gain | null = null;
+  /** A rank and colours the server was told about. */
+  private told = 0;
   /** The last blow was watched to its end. */
   onWatched: () => void = () => {};
   private s: RoomState | null = null;
@@ -254,6 +262,8 @@ export class Match {
     const took = was.find((w) => w.open <= now && !this.lying.some((l) => l.n === w.n && l.open <= now + 200)
       && (w.kind === 'health' ? me.health > old.health && !old.outIn : me.boost === w.kind && me.boostIn > Math.max(old.boostIn, 7000)));
     if (!took || took.kind === 'dark') return;
+    this.feats.powers++;
+    if (took.kind === 'gold') this.feats.gold++;
     sfx.power(took.kind);
     buzz([30, 30, 70]);
     this.note(t(`got_${took.kind}`), true, 1500);
@@ -320,10 +330,20 @@ export class Match {
     return b && b.until > now ? TINT[b.kind] : undefined;
   }
 
+  /** The others see the rank and the colours. An older server has no place for them. */
+  dress() {
+    const { me } = this;
+    const mine = look();
+    if (!me || me.look === undefined || me.look === mine || this.told === mine) return;
+    this.told = mine;
+    void this.room.look(mine).catch(() => window.setTimeout(() => (this.told = 0), 5000));
+  }
+
   /** The weapon in hand follows the choice and the role, and the others are told. */
   arm() {
     const { s, me } = this;
     if (!s || !me) return;
+    this.dress();
     this.walk?.hold(this.weaponNow);
     if (this.arming || s.phase === 'live' || me.weapon === this.choice) return;
     this.arming = true;
@@ -425,6 +445,8 @@ export class Match {
     this.boosts = {};
     this.happenings(0);
     this.daily = this.target = null;
+    this.gain = null;
+    this.told = 0;
     this.link?.close();
     this.link = null;
     this.arena?.dispose();
@@ -456,6 +478,8 @@ export class Match {
       this.wasOut = false;
       if (next === 'count') {
         this.ended = null;
+        this.feats = { ...FEATS };
+        this.row = 0;
         $('houseFeed').replaceChildren();
         $('house').querySelector('.banner')?.remove();
         this.story.reset();
@@ -469,6 +493,11 @@ export class Match {
         if (me) {
           const how = outcome(this.ended, me);
           if (this.daily) this.record = keep(this.daily.day, points(me));
+          const got = this.daily ? stars(points(me)) : 0;
+          this.gain = finish(`${me.id}/${this.ended.round}`, { ...this.feats, won: this.daily ? got > 0 : how === 'win', elims: me.elims, hits: me.hits, points: points(me), hunt: this.ended.mode === 'hunt',
+            friends: this.ended.players.some((p) => p !== me && !isBot(p)), stars: got, weapon: roleIn(this.ended, me) === 'titan' ? null : me.weapon });
+          showGain($('endGain'), this.gain, true);
+          this.dress();
           const good = this.daily ? (this.record ? 'win' : 'draw') : how;
           sfx.over(good);
           const verdict: Line = how === 'win' ? 'victory' : how === 'lose' ? 'defeat' : 'draw';
@@ -587,9 +616,10 @@ export class Match {
       buzz([25, 30, 55]);
       this.note(this.streak > 1 ? t('streak', this.streak) : t('hit'), true);
       $('houseAim').animate([{ transform: 'scale(1.35)' }, { transform: 'none' }], 180);
-    } else this.streak = 0;
+    } else this.streak = this.row = 0;
     try {
       const r = await this.room.fire(shot.target, shot.x, shot.z, shot.dir, shot.end, shot.seen);
+      if (them && !r.ok) this.row = 0;
       if (them && !guarded && !r.ok) this.note(t('notCounted'));
     } catch (e) {
       if (them) this.note(t('noLink'));
@@ -600,6 +630,11 @@ export class Match {
   hit(h: HitEvent) {
     this.crew?.hit(h.by, h.target);
     if (this.phase !== 'live') return;
+    if (h.by === this.room.me) {
+      this.feats.row = Math.max(this.feats.row, ++this.row);
+      if (this.dark) this.feats.dark++;
+      if (this.rush && h.out) this.feats.rush++;
+    }
     if (h.out && h.state.phase === 'live') {
       const line = this.story.tell(h, this.room.me);
       if (line) announce(line, 450);
@@ -708,6 +743,8 @@ export class Match {
       name.textContent = p.name;
       const b = document.createElement('b');
       b.textContent = text;
+      const seen = readLook(p.look);
+      if (seen && phase !== 'live' && phase !== 'count') li.append(badge(seen.rank));
       li.append(name, b);
       return li;
     };

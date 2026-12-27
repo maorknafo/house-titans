@@ -8,7 +8,7 @@ const db = new pg.Client({ connectionString: process.env.DATABASE_URL });
 await db.connect();
 await db.query('set client_min_messages = warning; drop schema if exists game cascade; drop schema if exists realtime cascade; drop schema public cascade; create schema public; grant usage on schema public to public');
 const M = 'supabase/migrations/';
-for (const f of ['tests/stub.sql', M + '001_rooms.sql', 'supabase/rules.sql', ...['002_match', '003_hunt', '004_stations', '005_rivals', '006_clips'].map((n) => `${M}${n}.sql`), 'supabase/house.sql', M + '007_house.sql', M + '008_weapons.sql', M + '009_rooms.sql', M + '010_powers.sql']) await db.query(fs.readFileSync(f, 'utf8'));
+for (const f of ['tests/stub.sql', M + '001_rooms.sql', 'supabase/rules.sql', ...['002_match', '003_hunt', '004_stations', '005_rivals', '006_clips'].map((n) => `${M}${n}.sql`), 'supabase/house.sql', M + '007_house.sql', M + '008_weapons.sql', M + '009_rooms.sql', M + '010_powers.sql', M + '011_look.sql']) await db.query(fs.readFileSync(f, 'utf8'));
 const vite = await createServer({ server: { middlewareMode: true, hmr: false, ws: false }, appType: 'custom', logLevel: 'error' });
 const { RUSH_MS } = await vite.ssrLoadModule('/src/house/rules.ts');
 const { Referee, RULES } = await vite.ssrLoadModule('/src/house/referee.ts');
@@ -33,7 +33,7 @@ for (const free of [true, false]) {
   // What must be equal in the two rooms; clocks and names of phones are not.
   const same = (s, t, what) => {
     const plain = (x, side) => ({ phase: x.phase, mode: x.mode, free: x.free, round: x.round, side: x.side, max: x.maxPlayers, out: x.outMs, win: P[side].findIndex((p) => p.player === x.winner),
-      players: x.players.map((p) => ({ slot: p.slot, name: p.name, ready: p.ready, hits: p.hits, elims: p.elims, shots: p.shots, health: p.health, full: p.full, damage: p.damage, cooldownMs: p.cooldownMs, role: p.role, weapon: p.weapon, boost: p.boost, boostIn: Math.round(p.boostIn / 1000), out: Math.round(p.outIn / 1000), titled: p.title !== null })) });
+      players: x.players.map((p) => ({ slot: p.slot, name: p.name, ready: p.ready, hits: p.hits, elims: p.elims, shots: p.shots, health: p.health, full: p.full, damage: p.damage, cooldownMs: p.cooldownMs, role: p.role, weapon: p.weapon, look: p.look, boost: p.boost, boostIn: Math.round(p.boostIn / 1000), out: Math.round(p.outIn / 1000), titled: p.title !== null })) });
     assert.deepEqual(plain(t, 1), plain(s, 0), what);
     assert.deepEqual(Object.keys(t).sort(), Object.keys(s).filter((k) => k in t).sort());
     assert.deepEqual(Object.keys(t.players[0]).sort(), Object.keys(s.players[0]).sort(), 'the same facts about every player');
@@ -59,6 +59,8 @@ for (const free of [true, false]) {
     const x = l.start.x + (R() - 0.5) * 16, z = l.start.z + (R() - 0.5) * 16;
     assert.equal((await db.query('select game.can_stand($1, $2, $3) as r', [seats[0].state.code, x, z])).rows[0].r, ref.body.stands(x, z));
   }
+  // Rank and colours are passed on, also in the middle of a round.
+  for (const [i, s] of [far, ref].entries()) assert.equal((await s.rpc('set_look', { ...au(i, 0), p_look: 1143 })).players[0].look, 1143);
   // What lies about: the same kinds of things at the same times, each in a place of its own.
   assert.equal(RUSH_MS, RULES.powers.rushMs);
   {

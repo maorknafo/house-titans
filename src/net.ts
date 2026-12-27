@@ -25,6 +25,8 @@ export interface Player {
   outIn: number; safeIn: number;
   /** A power picked up in the house of characters, and how long it still works. */
   boost: Boost | null; boostIn: number;
+  /** Rank and colours, as `look` in progress.ts. Computer players have none. */
+  look?: number | null;
 }
 export type Boost = 'double' | 'shield' | 'fast' | 'gold';
 export type PowerKind = Boost | 'health' | 'dark';
@@ -253,6 +255,11 @@ export class Room {
   /** Tells the others, and the server, which weapon this player holds. */
   async arm(weapon: OwnWeapon) {
     this.accept(await this.server.rpc<RoomState>('set_weapon', { ...this.auth(), p_weapon: weapon }));
+  }
+
+  /** Shows the room this player's rank and colours. */
+  async look(look: number) {
+    this.accept(await this.server.rpc<RoomState>('set_look', { ...this.auth(), p_look: look }));
   }
 
   async free(on: boolean) {

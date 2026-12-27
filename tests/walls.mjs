@@ -12,7 +12,7 @@ const db = new pg.Client({ connectionString: process.env.DATABASE_URL });
 await db.connect();
 await db.query('set client_min_messages = warning; drop schema if exists game cascade; drop schema if exists realtime cascade; drop schema public cascade; create schema public; grant usage on schema public to public');
 const M = 'supabase/migrations/';
-for (const f of ['tests/stub.sql', M + '001_rooms.sql', 'supabase/rules.sql', ...['002_match', '003_hunt', '004_stations', '005_rivals', '006_clips'].map((n) => `${M}${n}.sql`), 'supabase/house.sql', M + '007_house.sql', M + '008_weapons.sql', M + '009_rooms.sql', M + '010_powers.sql']) await db.query(fs.readFileSync(f, 'utf8'));
+for (const f of ['tests/stub.sql', M + '001_rooms.sql', 'supabase/rules.sql', ...['002_match', '003_hunt', '004_stations', '005_rivals', '006_clips'].map((n) => `${M}${n}.sql`), 'supabase/house.sql', M + '007_house.sql', M + '008_weapons.sql', M + '009_rooms.sql', M + '010_powers.sql', M + '011_look.sql']) await db.query(fs.readFileSync(f, 'utf8'));
 const rules = JSON.parse(fs.readFileSync('public/house/3/house.json'));
 const one = async (q, ...a) => Object.values((await db.query(q, a)).rows[0] ?? {})[0];
 const ok = (name, more = '') => console.log('PASS', name, more);
@@ -225,6 +225,11 @@ await db.query(`update game.rooms set powers = '[]'`);
   for (const s of [a, b]) { await db.query('update game.players set health = 20 where id = $1', [s.player]); r = await (await duelists(d, s))(); assert.ok(r.out); }
   assert.equal(r.state.phase, 'over'); assert.equal(r.state.side, 'titan');
   ok('the Titan wins when the last hunter falls');
+}
+{
+  st = await call('set_look', ...seat(a), 523); assert.equal(get(st, a).look, 523);
+  for (const bad of [99, 1300, null]) await assert.rejects(call('set_look', ...seat(a), bad), /bad/);
+  ok('a rank and colours are shown to the room, and nothing else is accepted');
 }
 const t0 = performance.now(); for (let i = 0; i < 300; i++) await call('house_move', ...seat(a), ++n, 99, 1, -1, 0, 0);
 console.log('one report takes', ((performance.now() - t0) / 300).toFixed(2), 'ms');

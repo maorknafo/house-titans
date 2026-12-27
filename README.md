@@ -82,3 +82,7 @@ To rebuild, in an empty work folder (Python 3.13):
 ### Powers and events
 
 Three powers lie about in the house (health, double damage, shield, speed); walking there is enough, and another one comes elsewhere later. Twice a round something happens, in either order: a golden crate that everyone sees through the walls, and a power cut. The last half minute counts double, in a hunt only for the hunters. The Titan picks up nothing. The server decides all of it (`supabase/migrations/010_powers.sql`, numbers under `powers` in `rules.sql`), the referee does the same on the phone, and `src/house/powers.ts` draws it. `tests/powers.cjs` shows each of them.
+
+### Ranks and missions
+
+Every finished round pays points, also a lost one; three small missions at a time pay more, and any of them can be swapped for free. Twelve ranks open colours for the weapon and its shots. Nothing here makes a player stronger, nothing is lost by staying away, and all of it is kept on the phone (`src/progress.ts`, screens in `src/ranks.ts`). The server only shows the rank and colours to the room (`supabase/migrations/011_look.sql`). Checks: `node tests/progress.mjs`, `tests/ranks.cjs`.

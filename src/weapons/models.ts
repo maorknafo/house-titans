@@ -28,7 +28,7 @@ export abstract class Model extends THREE.Group {
     return p;
   }
   protected screen(w: number, h: number, label: string, y: number, z: number, tilt: number, x = 0) {
-    const r = new Readout(w, h, label);
+    const r = new Readout(w, h, label, this.kit.screen);
     r.mesh.position.set(x, y, z);
     r.mesh.rotation.x = tilt;
     this.add(r.mesh);

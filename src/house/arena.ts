@@ -3,6 +3,7 @@ import type { Player, RoomState } from '../net';
 import { from, sfx } from '../sound';
 import { clamp } from '../spring';
 import { Kit } from '../weapons/kit';
+import { BEAMS, progress, readLook } from '../progress';
 import { makeModel, type WeaponId } from '../weapons/models';
 import type { Wear } from './armour';
 import type { Link, Place } from './link';
@@ -36,7 +37,7 @@ export const weaponIn = (s: RoomState, p: Player): WeaponId => (roleIn(s, p) ===
 /** Hunters against the Titan and those who joined it; otherwise everyone for themselves. */
 export const allied = (s: RoomState, a: Player, b: Player) => roleIn(s, a) !== 'duelist' && (a.role === 'hunter') === (b.role === 'hunter');
 
-interface Guest { person: Person; shadow: Shadow | null; tag: Tag; seat: number; ready: boolean; out: boolean; safe: boolean; at: Place | null; weapon: WeaponId; wear: Wear; ally: boolean ; aura?: number }
+interface Guest { person: Person; shadow: Shadow | null; tag: Tag; seat: number; ready: boolean; out: boolean; safe: boolean; at: Place | null; weapon: WeaponId; wear: Wear; ally: boolean; aura?: number; /** The colour of their shots, if they chose one. */ beam?: number }
 export interface Shot { target: string | null; x: number; z: number; dir: number[]; end: number[]; seen: number[] | null }
 
 /** Name and health above a friend. */
@@ -183,6 +184,8 @@ export class Arena {
       const role = roleIn(s, p);
       g.ally = !!mine && allied(s, mine, p);
       g.wear = role === 'titan' || role === 'minion' ? role : 'none';
+      const seen = role === 'duelist' ? readLook(p.look) : null;
+      g.beam = seen && seen.beam !== BEAMS[0] ? seen.beam : undefined;
       // Someone who has just fallen changes when they get up again.
       const down = g.out || p.outIn > 0;
       if (!down) this.outfit(g);
@@ -260,7 +263,7 @@ export class Arena {
     // From the weapon in the lower right corner to the middle of the view.
     const side = camera.aspect < 1 ? 0.1 : 0.2;
     const start = camera.localToWorld(new THREE.Vector3(side, -0.17, -0.75));
-    this.beam(start, new THREE.Vector3(...end), weapon === 'siege' ? THEIRS : OURS, weapon);
+    this.beam(start, new THREE.Vector3(...end), weapon === 'siege' ? THEIRS : BEAMS[progress().beam], weapon);
     this.land(end, dir, place?.normal ?? null, weapon);
     this.marks.smoke(start, new THREE.Vector3(...dir), weapon === 'siege' ? 0.2 : 0.1, weapon === 'pulse' ? 1 : 2);
     if (weapon === 'siege') this.quake(end[0], end[2]);
@@ -281,7 +284,7 @@ export class Arena {
     const to = new THREE.Vector3(...end);
     const dir = to.clone().sub(start).normalize();
     this.near(start, 1, () => sfx.fire(g.weapon));
-    this.beam(start, to, g.ally && g.wear === 'none' ? OURS : THEIRS, g.weapon);
+    this.beam(start, to, g.ally && g.wear === 'none' ? OURS : g.beam ?? THEIRS, g.weapon);
     this.flare(start, g.ally && g.wear === 'none' ? 0xa6ecff : 0xffb27a, SHOTS[g.weapon].flare * 1.5, 0.09);
     this.marks.smoke(start, dir, 0.16, 2);
     const long = start.distanceTo(to);

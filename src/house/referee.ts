@@ -35,7 +35,7 @@ class No extends Error {
 interface Seat {
   id: string; secret: string; slot: number; tag: string | null; name: string; title: number | null; ready: boolean;
   hits: number; elims: number; shots: number; health: number; full: number; damage: number; pace: number;
-  role: Role; weapon: OwnWeapon; lastShot: number; out: number; safe: number;
+  role: Role; weapon: OwnWeapon; look: number | null; lastShot: number; out: number; safe: number;
   x: number; z: number; yaw: number; pitch: number; at: number; jump: number; n: number; shot: number[] | null;
   trail: { x: number; z: number; at: number }[];
   boost: Boost | null; boostUntil: number;
@@ -43,7 +43,7 @@ interface Seat {
 interface Power { n: number; kind: PowerKind; x: number | null; z: number | null; at: number; until: number | null }
 const KINDS: PowerKind[] = ['health', 'double', 'shield', 'fast'];
 interface Args {
-  p_player?: string; p_secret?: string; p_name?: string; p_tag?: string | null; p_house?: number; p_ready?: boolean; p_free?: boolean; p_weapon?: OwnWeapon;
+  p_player?: string; p_secret?: string; p_name?: string; p_tag?: string | null; p_house?: number; p_ready?: boolean; p_free?: boolean; p_weapon?: OwnWeapon; p_look?: number;
   p_n?: number; p_jump?: number; p_x?: number; p_z?: number; p_yaw?: number; p_pitch?: number;
   p_target?: string | null; p_dir?: number[]; p_end?: number[]; p_seen?: number[] | null;
 }
@@ -105,6 +105,12 @@ export class Referee implements Server {
       case 'sync_room': return this.state();
       case 'set_ready': return this.ready(v, !!a.p_ready);
       case 'set_weapon': return this.change(() => (v.weapon = a.p_weapon!));
+      case 'set_look': {
+        const was = v.look;
+        v.look = a.p_look!;
+        if (was !== v.look) this.tell('state', this.state());
+        return this.state();
+      }
       case 'set_free': return this.change(() => (this.free = !!a.p_free, this.unready()));
       case 'set_house': return this.change(() => (this.house = a.p_house!, this.unready()));
       case 'leave_room': return this.leave(v);
@@ -140,7 +146,7 @@ export class Referee implements Server {
     const { health, damage, cooldownMs } = RULES.duel.duelist;
     const seat: Seat = {
       id: crypto.randomUUID(), secret: crypto.randomUUID(), slot, tag: p_tag, name: p_name, title: null, ready: false, hits: 0, elims: 0, shots: 0,
-      health, full: health, damage, pace: cooldownMs, role: 'duelist', weapon: 'pulse', lastShot: -1e9, out: 0, safe: 0,
+      health, full: health, damage, pace: cooldownMs, role: 'duelist', weapon: 'pulse', look: null, lastShot: -1e9, out: 0, safe: 0,
       x: 0, z: 0, yaw: 0, pitch: 0, at: -1, jump: 0, n: 0, shot: null, trail: [], boost: null, boostUntil: 0,
     };
     this.seats.push(seat);
@@ -407,7 +413,7 @@ export class Referee implements Server {
       winner: best?.id ?? null, side: over && mode === 'hunt' ? this.side ?? 'titan' : null,
       players: seats.map((s): Player => ({
         id: s.id, slot: s.slot, tag: s.tag, title: s.title, name: s.name, ready: s.ready, online: true, hits: s.hits, elims: s.elims, shots: s.shots,
-        health: s.out > now ? 0 : s.health, role: s.role, weapon: s.weapon, full: s.full, damage: s.damage, cooldownMs: s.pace, shirt: null,
+        health: s.out > now ? 0 : s.health, role: s.role, weapon: s.weapon, look: s.look, full: s.full, damage: s.damage, cooldownMs: s.pace, shirt: null,
         charged: false, clips: false, grounded: false, outIn: Math.max(0, s.out - now), safeIn: Math.max(0, s.safe - now), boost: s.boostUntil > now ? s.boost : null, boostIn: Math.max(0, s.boostUntil - now),
       })),
     };

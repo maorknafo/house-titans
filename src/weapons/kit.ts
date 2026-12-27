@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { BEAMS, GLOWS, PAINTS } from '../progress';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 
 /** Weapon space: forward is -z, up is +y. Outlines are [forward, up] points. */
@@ -119,6 +120,22 @@ export class Kit {
       /** Barrel metal that glows as it overheats. */
       heat: std({ color: 0x5b6063, metalness: 1, roughness: 0.42, roughnessMap: rough, emissive: 0xff6418, emissiveIntensity: 0 }),
     };
+  }
+  /** The digits on the back of the weapon. */
+  screen = '#5fe3ff';
+  /** The player's own colours. Models made from now on wear them. */
+  dress({ beam, paint }: { beam: number; paint: number }) {
+    const { gun, ceramic, steel, energy, glass, hot } = this.mats;
+    gun.color.set(PAINTS[paint].gun);
+    ceramic.color.set(PAINTS[paint].ceramic);
+    steel.color.set(PAINTS[paint].steel);
+    const glow = new THREE.Color(GLOWS[beam]);
+    energy.emissive.copy(glow);
+    energy.color.copy(glow).multiplyScalar(0.12);
+    glass.emissive.copy(glow).multiplyScalar(0.25);
+    hot.emissive.set(BEAMS[beam]).lerp(new THREE.Color(0xffffff), 0.55);
+    hot.color.set(BEAMS[beam]);
+    this.screen = `#${BEAMS[beam].toString(16).padStart(6, '0')}`;
   }
   /** Each weapon owns its glowing materials, so parts can pulse separately. */
   own(mat: Mat) {
@@ -269,7 +286,7 @@ export class Readout {
   private readonly g: CanvasRenderingContext2D;
   private readonly tex: THREE.CanvasTexture;
   private last = '';
-  constructor(w: number, h: number, private readonly label: string) {
+  constructor(w: number, h: number, private readonly label: string, private readonly light: string) {
     const c = document.createElement('canvas');
     c.width = 192;
     c.height = 112;
@@ -285,7 +302,7 @@ export class Readout {
     if (key === this.last) return;
     this.last = key;
     const { g } = this;
-    const main = hot || this.label === 'TITAN' ? '#ff6a2a' : '#5fe3ff';
+    const main = hot || this.label === 'TITAN' ? '#ff6a2a' : this.light;
     g.fillStyle = hot ? '#1d0803' : '#021118';
     g.fillRect(0, 0, 192, 112);
     g.fillStyle = main;

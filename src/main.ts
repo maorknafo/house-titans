@@ -18,6 +18,8 @@ import { logo } from './logo';
 import { css, identify, judge, learn, settle, type Tone } from './shirt';
 import { resumeSound, setMuted, sfx, soundState, unlockSound } from './sound';
 import { type Pref, prefs, setPref } from './prefs';
+import { finish as earn } from './progress';
+import { hint, onColours, renderLooks, renderRank, showGain } from './ranks';
 import { Scanner } from './scanner';
 import { isRoom, type RoomName, ROOMS } from './stations';
 import { forgetRivals, record, rivalOf, rivals } from './rivals';
@@ -725,6 +727,7 @@ function finish() {
     $('role').hidden = true;
     if (m) {
       const how = outcome(state!, m);
+      showGain($('gain'), earn(`${m.id}/${state!.round}`, { won: how === 'win', elims: m.elims, hits: m.hits, points: m.elims * 100 + (m.hits * m.damage) / 2, hunt: hunting(), friends: true }), true);
       sfx.over(how);
       const verdict: Line = how === 'win' ? 'victory' : how === 'lose' ? 'defeat' : 'draw';
       announce(hunting() && !sideSaid ? (state!.side === 'hunters' ? 'titanDown' : 'titanRules') : verdict, 700);
@@ -1289,6 +1292,7 @@ function spinArmory() {
 // ---------- Rivalries ----------
 
 function renderRivals() {
+  renderRank();
   const top = best();
   $('dailyBest').textContent = top ? `${'★'.repeat(stars(top.points))} ${top.points}`.trim() : '';
   const all = rivals();
@@ -1311,6 +1315,19 @@ function renderRivals() {
   $('forget').textContent = t('forget');
   delete $('forget').dataset.sure;
 }
+onColours(() => {
+  rig?.dress();
+  walk?.dress();
+  match?.dress();
+});
+$('openRank').addEventListener('click', () => {
+  renderRank();
+  openSheet('rankSheet');
+});
+$('openLooks').addEventListener('click', () => {
+  $<HTMLDialogElement>('rankSheet').close();
+  openSheet('weaponSheet');
+});
 $('openRivals').addEventListener('click', () => {
   renderRivals();
   openSheet('rivalSheet');
@@ -1490,7 +1507,7 @@ const setClips = async (on: boolean) => {
 $('consent').addEventListener('click', () => void setClips(!me()?.clips));
 $('rec').addEventListener('click', () => void setClips(false));
 
-function openSheet(id: 'consentSheet' | 'clipSheet' | 'rivalSheet' | 'joinSheet' | 'stationSheet' | 'weaponSheet' | 'settingsSheet' | 'installSheet') {
+function openSheet(id: 'consentSheet' | 'clipSheet' | 'rivalSheet' | 'rankSheet' | 'joinSheet' | 'stationSheet' | 'weaponSheet' | 'settingsSheet' | 'installSheet') {
   sfx.slide();
   setNote('');
   $<HTMLDialogElement>(id).showModal();
@@ -1502,6 +1519,8 @@ function openSheet(id: 'consentSheet' | 'clipSheet' | 'rivalSheet' | 'joinSheet'
   hangar?.pause();
   walk?.pause();
   nameWeapon(chosen);
+  hint();
+  renderLooks();
   rig?.mount($('armory'), 'inspect');
   resize();
   spinArmory();

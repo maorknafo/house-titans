@@ -44,7 +44,7 @@ const ok=(v,n)=>{console.log(v?'PASS':'FAIL',n);if(!v)process.exitCode=1};
  const h=await hp(ia);ok(h.elims===1&&h.hits===5,'holding the button: five hits take a rival out '+JSON.stringify(h));ok(await B.isVisible('#houseOut')&&await B.isHidden('#houseFire')&&await B.evaluate(()=>window.__walk.frozen&&window.__walk.down),'the one who is out lies on the floor and waits');
  ok(await B.evaluate(()=>window.__heard)>=3,'the rival sees the shots');await wait(A,()=>/Bar/.test(document.getElementById('houseFeed').textContent)&&[...window.__walk.arena.guests.values()][0].out);ok(true,'everyone hears who was taken out, and sees them fall');
  if(D){await A.waitForTimeout(900);await A.screenshot({path:D+'/f_fell.png'});await B.screenshot({path:D+'/f_out.png'})}
- await wait(B,()=>!document.getElementById('house').classList.contains('out'));const now=await at(B);ok(Math.hypot(was.x-now.x,was.z-now.z)>.5,'they return somewhere else '+Math.hypot(was.x-now.x,was.z-now.z).toFixed(1)+' m away');ok(await B.isVisible('#houseSafe')&&/\d/.test(await B.textContent('#houseSafe')),'and are protected for a moment');
+ const safe=await(await wait(B,()=>!document.getElementById('house').classList.contains('out')&&{safe:document.getElementById('houseSafe').offsetParent!==null&&/\d/.test(document.getElementById('houseSafe').textContent)})).jsonValue();const now=await at(B);ok(Math.hypot(was.x-now.x,was.z-now.z)>.5,'they return somewhere else '+Math.hypot(was.x-now.x,was.z-now.z).toFixed(1)+' m away');ok(safe.safe,'and are protected for a moment');
  }else await db.query('update game.players set elims=1,hits=5,shots=6 where id=$1',[ia]);
  if(part!=='fight'){
  await db.query(`update game.rooms set ends_at=clock_timestamp()+interval '1 second' where code=$1`,[code]);

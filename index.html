@@ -41,6 +41,7 @@
       <label class="cell who"><span data-t="pilot"></span><input id="name" maxlength="14" autocomplete="nickname" enterkeyhint="done" data-ph="namePh"></label>
       <button id="weapon" class="cell" aria-haspopup="dialog"><span data-t="weapon"></span><svg viewBox="0 0 52 34" aria-hidden="true"><path/></svg></button>
       <button id="openRivals" class="cell" aria-haspopup="dialog"><span id="rivalName"></span><b id="rivalScore"></b></button>
+      <button id="openRank" class="cell" aria-haspopup="dialog"></button>
     </div>
     <button id="play" class="plate" data-t="play"></button>
     <div class="pair"><button id="openDaily" class="second"><b data-t="daily"></b><span id="dailyBest"></span></button><button id="openSolo" class="second" data-t="openSolo"></button></div>
@@ -67,6 +68,8 @@
   <p id="weaponLine"></p>
   <div id="armory" aria-hidden="true"></div>
   <div id="picker" role="group" data-label="weapon"></div>
+  <div class="looks"><span data-t="beam"></span><div id="beamRow" role="group" data-label="beam"></div><span data-t="paint"></span><div id="paintRow" role="group" data-label="paint"></div></div>
+  <p id="lookNote" class="note" role="status"></p>
   <p class="fine" data-t="weaponHint"></p>
   <button id="take" class="plate" data-t="take"></button>
 </dialog>
@@ -84,6 +87,19 @@
   <div class="row" id="langRow"><span data-t="language"></span><button value="he" lang="he">עברית</button><button value="en" lang="en">English</button></div>
   <button id="settingsInstall" class="second" data-t="install"></button>
   <button id="quit" class="second warn" data-t="quit"></button>
+</dialog>
+
+<dialog id="rankSheet" class="sheet" aria-labelledby="rankTitle">
+  <button class="shut" data-label="close"></button>
+  <h2 id="rankTitle"></h2>
+  <p id="rankText"></p>
+  <div id="rankHead"></div>
+  <h3 data-t="missions"></h3>
+  <ul id="missionList"></ul>
+  <h3 data-t="rankWay"></h3>
+  <ol id="rankList"></ol>
+  <button id="openLooks" class="second" data-t="openLooks"></button>
+  <p class="fine" data-t="rankFine"></p>
 </dialog>
 
 <dialog id="rivalSheet" class="sheet" aria-labelledby="rivalTitle">
@@ -166,10 +182,11 @@
   <div id="stick" aria-hidden="true"><i></i></div>
   <div id="houseCover"><svg viewBox="0 0 100 100" aria-hidden="true"><path d="M50 8 90 44V74L72 92H28L10 74V44Z" fill="#e9e4d6"/><path d="M18 50H82V63H18Z" fill="#0b1215"/><path class="scan" d="M22 53.5H78V59.5H22Z" fill="#f0642d"/></svg><p id="houseLoad" role="status"></p><button id="houseRetry" class="second" data-t="houseRetry" hidden></button></div>
   <section id="houseEnd">
-    <h2 id="endTitle"></h2><p id="endStars" role="img"><i></i><i></i><i></i></p><p id="endWho"></p>
+    <div><h2 id="endTitle"></h2><p id="endStars" role="img"><i></i><i></i><i></i></p><p id="endWho"></p>
     <ol id="endList"></ol>
-    <p id="endHead"></p><p id="endCrown"></p><p id="endNote" role="status"></p>
-    <div class="go"><button id="endWeapon" class="second" data-label="weapon" aria-haspopup="dialog"><svg viewBox="0 0 52 34" aria-hidden="true"><path/></svg></button><button id="endReady" class="plate"></button></div><button id="endShare" class="second" data-t="dailyShare"></button><button id="endLeave" class="quiet" data-t="leave"></button>
+    <p id="endHead"></p><p id="endCrown"></p></div>
+    <div><div id="endGain" class="gain" hidden></div><p id="endNote" role="status"></p>
+    <div class="go"><button id="endWeapon" class="second" data-label="weapon" aria-haspopup="dialog"><svg viewBox="0 0 52 34" aria-hidden="true"><path/></svg></button><button id="endReady" class="plate"></button></div><button id="endShare" class="second" data-t="dailyShare"></button><button id="endLeave" class="quiet" data-t="leave"></button></div>
   </section>
 </main>
 
@@ -243,6 +260,7 @@
     <p id="crown" hidden><b id="crownTitle"></b><span id="crownWho"></span></p>
     <p id="head" hidden></p>
     <button id="showClip" class="second" aria-haspopup="dialog"></button>
+    <div id="gain" class="gain" hidden></div>
     <table id="stats"></table>
     <footer><p id="rematchNote" class="note" role="status"></p><button id="rematch" class="plate"></button><button id="toHome" class="quiet" data-t="leave"></button></footer>
   </section>

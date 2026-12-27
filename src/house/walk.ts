@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { progress } from '../progress';
 import { prefs } from '../prefs';
 import { sfx } from '../sound';
 import { clamp, Spring } from '../spring';
@@ -70,6 +71,7 @@ export class Walk {
     this.renderer.autoClear = false;
     this.ratio = Math.min(devicePixelRatio, lite ? 1.25 : 2);
     this.world = new World(this.renderer);
+    this.kit.dress(progress());
     this.model = makeModel((this.held = weapon), this.kit);
     this.holder.add(this.model);
     this.hands.add(this.holder);
@@ -161,13 +163,22 @@ export class Walk {
     this.knockY.push(Math.cos(angle) * 1.3);
   }
 
+  private remake() {
+    this.model.removeFromParent();
+    this.model.traverse((o) => o instanceof THREE.Mesh && o.geometry.dispose());
+    this.holder.add((this.model = makeModel(this.held, this.kit)));
+  }
+  /** In the colours the player chose. */
+  dress() {
+    this.kit.dress(progress());
+    this.remake();
+  }
+
   /** Takes another weapon in hand. */
   hold(id: WeaponId) {
     if (id === this.held) return;
     this.held = id;
-    this.model.removeFromParent();
-    this.model.traverse((o) => o instanceof THREE.Mesh && o.geometry.dispose());
-    this.holder.add((this.model = makeModel(id, this.kit)));
+    this.remake();
     this.model.onEquip();
     // It comes up from below.
     this.back.push(3);

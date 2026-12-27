@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { clamp, smooth, Spring } from '../spring';
 import { Kit, studio } from './kit';
+import { BEAMS, progress } from '../progress';
 import { makeModel, type Model, type WeaponId } from './models';
 
 /** Weapons a player can choose. The Titan's own cannon is handed out by its role. */
@@ -73,7 +74,7 @@ export class Rig {
     const rim = new THREE.DirectionalLight(0x6fdcff, 1.4);
     rim.position.set(3, 1.5, -3);
     this.scene.add(this.holder, this.key, rim);
-    this.use(this.id);
+    this.dress();
     window.addEventListener('devicemotion', (e) => {
       const r = e.rotationRate;
       if (r) {
@@ -89,6 +90,14 @@ export class Rig {
     });
   }
 
+  /** In the colours the player chose. */
+  dress() {
+    this.kit.dress(progress());
+    for (const m of this.models.values()) m.traverse((o) => o instanceof THREE.Mesh && o.geometry.dispose());
+    this.models.clear();
+    this.use(this.id);
+  }
+
   private use(id: WeaponId) {
     this.id = id;
     let m = this.models.get(id);
@@ -97,7 +106,7 @@ export class Rig {
     this.holder.clear();
     this.holder.add(m);
     m.muzzle.add(this.light);
-    this.light.color.set(id === 'siege' ? 0xff6a24 : 0x59dcff);
+    this.light.color.set(id === 'siege' ? 0xff6a24 : BEAMS[progress().beam]);
     m.onEquip();
     this.heat = 0;
     this.hot = false;

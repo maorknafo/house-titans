@@ -1106,6 +1106,8 @@ let walk: Walk | null = null;
 let houseJob = 0;
 /** The house on show. Its number says everything about it, so a link shows friends the same one. */
 let houseNo = 0;
+/** The player asked for the computer, and the house is still on its way. */
+let wantSolo = false;
 /** The fight in the house, once the friends' code was loaded. */
 let match: Match | null = null;
 
@@ -1155,7 +1157,6 @@ async function openHouse(no = randomHouse(houseNo)) {
   say(t('houseLoad', 0));
   $('houseShare').textContent = t('houseShare', no);
   $('houseShare').hidden = !!state;
-  $('housePlay').hidden = !!state;
   $('house').dataset.phase ??= 'alone';
   try {
     const { Walk } = await import('./house/walk');
@@ -1174,6 +1175,9 @@ async function openHouse(no = randomHouse(houseNo)) {
     if (state?.house) {
       if (state.house !== no) return void openHouse(state.house);
       await joinHouse();
+    } else if (wantSolo) {
+      wantSolo = false;
+      await playSolo();
     }
   } catch (e) {
     if (job !== houseJob) return;
@@ -1185,6 +1189,7 @@ async function openHouse(no = randomHouse(houseNo)) {
   }
 }
 function closeHouse() {
+  wantSolo = false;
   if (state) room.leave();
   state = null;
   leaveHouse();
@@ -1193,6 +1198,30 @@ function closeHouse() {
   void openHangar();
 }
 $('openHouse').addEventListener('click', () => void openHouse());
+$('openSolo').addEventListener('click', () => {
+  if (busy) return;
+  wantSolo = true;
+  void openHouse();
+});
+$('houseSolo').addEventListener('click', () => void playSolo());
+/** Rounds against the computer run on this phone alone. */
+async function playSolo() {
+  if (busy || state || !walk) return;
+  busy = true;
+  try {
+    const { Referee } = await import('./house/referee');
+    await room.create(playerName(), houseNo, new Referee());
+    $('houseShare').hidden = true;
+    await joinHouse();
+    await match?.solo();
+  } catch (e) {
+    console.warn('No round against the computer', e);
+    $('houseNote').textContent = netText(e);
+    setTimeout(() => ($('houseNote').textContent = ''), 2500);
+  } finally {
+    busy = false;
+  }
+}
 $('houseRetry').addEventListener('click', () => void openHouse(houseNo));
 $('houseNext').addEventListener('click', () => {
   if (!state) return void openHouse();
@@ -1204,7 +1233,7 @@ $('housePlay').addEventListener('click', async () => {
   $<HTMLButtonElement>('housePlay').disabled = true;
   try {
     await room.create(playerName(), houseNo);
-    $('housePlay').hidden = $('houseShare').hidden = true;
+    $('houseShare').hidden = true;
     await joinHouse();
   } catch (e) {
     $('houseNote').textContent = netText(e);

@@ -1,5 +1,6 @@
 // All player-facing text, in both languages.
 const he = {
+  openSolo: 'נגד המחשב', bots: 'שחקני מחשב', botLess: 'פחות שחקני מחשב', botMore: 'עוד שחקן מחשב', computer: 'מחשב', easy: 'קל', normal: 'בינוני', hard: 'קשה', soloHunt: 'מישהו יהיה הטיטאן, ואולי יגיע תורך. מי שנופל עובר לצד שלו.', botNames: 'ברגי,נורית,חלודה,זיקית,פיוז,טורבו,מגנט,ספרינט,רובי,קפיץ',
   housePlay: 'לשחק עם חברים', partyAlone: 'שולחים הזמנה לחבר. אפשר לשחק גם מבתים שונים.', partyRule: 'כל אחד לעצמו, 3 דקות. הקירות עוצרים יריות.', houseHunt: 'אחד מכם יהיה הטיטאן. יש 3 דקות להוריד לו את כל החיים, ומי שנופל עובר לצד שלו.', modeHunt: 'ציד טיטאן', modeFree: 'כל אחד לעצמו', armHits: 'מוציא יריב ב־{0} פגיעות. ירייה כל {1} שניות.', nowTitans: 'עכשיו בצד הטיטאן', endHunted: 'הטיטאן היה {0}', houseOutText: 'חוזרים במקום אחר בבית', winnerIs: 'הסיבוב של {0}', nextHouse: 'הבית הבא: {0}%', leftAll: 'החברים יצאו מהחדר', inviteHouse: 'נלחמים בבית אקראי ב־House Titans. קוד חדר: {0}',
   openHouse: 'בית אקראי', houseNext: 'בית אחר', houseShare: 'שיתוף בית {0}', houseText: 'בואו לראות את בית {0} ב־House Titans', houseLoad: 'בונים את הבית… {0}%', houseFail: 'הבית לא נטען. בודקים את החיבור ומנסים שוב.', houseRetry: 'לנסות שוב', houseExit: 'יציאה מהבית', houseHint: 'אגודל שמאל: ללכת. אגודל ימין: להסתכל.',
   turn: 'משחקים בטלפון זקוף',
@@ -40,6 +41,7 @@ const he = {
 };
 export type Key = keyof typeof he;
 const en: Record<Key, string> = {
+  openSolo: 'Vs computer', bots: 'Computer players', botLess: 'Fewer computer players', botMore: 'Another computer player', computer: 'Computer', easy: 'Easy', normal: 'Medium', hard: 'Hard', soloHunt: 'One player will be the Titan, maybe you. Whoever falls joins its side.', botNames: 'Bolt,Rusty,Fuse,Turbo,Magnet,Cog,Ruby,Spring,Pixel,Comet',
   housePlay: 'Play with friends', partyAlone: 'Send a friend the invitation. You can also play from different homes.', partyRule: 'Everyone for themselves, 3 minutes. Walls stop shots.', houseHunt: 'One of you will be the Titan. You have 3 minutes to drain its health, and hunters who fall join its side.', modeHunt: 'Titan Hunt', modeFree: 'Free for all', armHits: 'Takes a rival out in {0} hits. One shot every {1} seconds.', nowTitans: "now on the Titan's side", endHunted: '{0} was the Titan', houseOutText: 'You return elsewhere in the house', winnerIs: '{0} takes the round', nextHouse: 'Next house: {0}%', leftAll: 'Your friends left the room', inviteHouse: 'Fighting in a random house in House Titans. Room code: {0}',
   openHouse: 'Random house', houseNext: 'New house', houseShare: 'Share house {0}', houseText: 'Come and see house {0} in House Titans', houseLoad: 'Building the house… {0}%', houseFail: 'The house did not load. Check the connection and try again.', houseRetry: 'Try again', houseExit: 'Leave the house', houseHint: 'Left thumb: walk. Right thumb: look.',
   turn: 'Hold the phone upright',

@@ -70,7 +70,7 @@ h1{margin:0 auto 16px;width:min(78%,40dvh);pointer-events:none!important}
 [dir=rtl] .cell svg{transform:scaleX(-1)}
 .who input{padding:0;height:24px;outline:0!important}.who:focus-within,button.cell:active{background:#2b414a}
 #play{min-height:84px;font-size:44px}
-.home-ui .pair{margin:10px 0 0}
+.home-ui .pair{margin:8px 0 0}.home-ui #openSolo{width:100%;min-height:52px;margin:10px 0 0;font-size:20px}
 .home-ui .note{min-height:0;margin:0;font-size:16px;color:#ffb497}.home-ui .note:not(:empty){margin-top:8px}
 #skip{position:absolute;z-index:2;inset:0;display:flex;align-items:flex-end;justify-content:center;padding-bottom:calc(28px + env(safe-area-inset-bottom));font:600 17px Titan,sans-serif;color:var(--dim)}
 
@@ -335,14 +335,14 @@ select{flex:1;min-width:0;height:56px;border:0;border-radius:0;color:var(--text)
 #houseHurt{position:absolute;inset:0;width:min(74vw,74vh);margin:auto;opacity:0;pointer-events:none;fill:#ff3d1f}
 #houseOut{position:absolute;inset:0;place-content:center;justify-items:center;text-align:center;pointer-events:none;background:#0b12158c;color:var(--text)}#house.out[data-phase=live]>#houseOut{display:grid}
 #houseOut h2{margin:0;font-size:46px;font-weight:900}#houseOut p{margin:4px 0 10px;font-size:18px}#houseOut b{font:900 72px/1 Titan,sans-serif}
-#housePlay{position:absolute;right:calc(16px + env(safe-area-inset-right));bottom:calc(84px + env(safe-area-inset-bottom));left:auto;width:auto;max-width:210px;min-height:62px;padding:0 20px 5px;font-size:21px}#house:is(.loading,:not([data-phase=alone])) #housePlay{display:none}
+#houseStart{position:absolute;right:calc(14px + env(safe-area-inset-right));bottom:calc(98px + env(safe-area-inset-bottom));display:grid;gap:8px;width:196px}#houseStart .plate{width:auto;min-height:62px;margin:0;padding:0 14px 5px;font-size:23px}#houseStart .second{min-height:50px;padding:0 8px;font-size:18px;white-space:nowrap;background:#0b1215d9}#house:is(.loading,:not([data-phase=alone])) #houseStart{display:none}
 #house[data-phase=lobby]:not(.loading)>#houseParty{display:block}
 #houseParty{position:absolute;top:calc(70px + env(safe-area-inset-top));left:12px;right:12px;max-width:400px;margin:0 auto;padding:12px 14px;background:#0b1215d9;color:var(--text)}
 #houseParty .who{display:flex;align-items:center;justify-content:space-between;gap:12px}#partyCode{margin:0;font:900 40px/1 Titan,sans-serif;letter-spacing:.08em;user-select:text;-webkit-user-select:text}#partyInvite{min-height:48px}
 :is(#partyList,#endList){display:grid;gap:3px;margin:10px 0 0;padding:0;list-style:none}#partyList{grid-template-columns:repeat(2,minmax(0,1fr))}
 :is(#partyList,#endList) li{display:flex;align-items:baseline;gap:8px;min-width:0;padding:7px 10px;font:700 17px/1.25 Titan,sans-serif;background:#23343bcc;border-inline-start:5px solid var(--c)}
 #partyList b{margin-inline-start:auto;font:500 13px/1.2 Titan,sans-serif;color:var(--dim);white-space:nowrap}:is(#partyList,#endList) .rdy b{color:var(--charge)}
-#partyNote{margin:10px 0 0;font-size:15px;line-height:1.35;color:var(--dim)}#partyReady{margin-top:10px;min-height:58px;font-size:24px}
+#houseParty #partyList .bot b{color:var(--dim)}#partyNote{margin:10px 0 0;font-size:15px;line-height:1.35;color:var(--dim)}#partyReady{margin-top:10px;min-height:58px;font-size:24px}
 #house[data-phase=over]>#houseEnd{display:flex}#house[data-phase=over].loading>div:has(#houseRetry[hidden]){visibility:hidden}
 #houseEnd{position:absolute;inset:0;z-index:2;flex-direction:column;justify-content:center;overflow:auto;touch-action:pan-y;padding:calc(20px + env(safe-area-inset-top)) max(20px,calc(50vw - 200px)) calc(16px + env(safe-area-inset-bottom));color:var(--text);background:#0b1215e0}
 #endTitle{margin:0;text-align:center;font-size:60px;font-weight:900;font-variation-settings:'wdth' 74}#houseEnd.win #endTitle{color:var(--signal)}#endWho,#endCrown,#endNote{margin:4px 0 0;text-align:center}#endCrown{margin-top:12px;font-weight:700;color:var(--signal)}#endNote{min-height:1.5em;margin:10px 0 6px}
@@ -358,12 +358,14 @@ select{flex:1;min-width:0;height:56px;border:0;border-radius:0;color:var(--text)
 #houseBig.long{font-size:54px}
 #houseLoadRing{stroke-width:3.5;stroke:#fff;stroke-dasharray:100;transform:rotate(-90deg);transform-origin:50% 50%}
 :is(#houseParty,#houseEnd) .go{margin-top:10px}:is(#houseParty,#houseEnd) .go .plate{flex:1;width:auto;margin:0}#houseParty .go .second{min-height:58px}
-#partyMode{display:grid;grid-template-columns:1fr 1fr;gap:3px;margin-top:10px}#partyMode button{min-height:46px;font-weight:700;color:var(--dim);background:#23343bcc}#partyMode [aria-pressed=true]{color:#141d20;background:var(--bone)}
+#houseParty .pick{display:grid;grid-auto-flow:column;grid-auto-columns:1fr;gap:3px;margin-top:10px}#houseParty .pick[hidden]{display:none}#houseParty .pick button{min-height:46px;font-weight:700;color:var(--dim);background:#23343bcc}#houseParty .pick [aria-pressed=true]{color:#141d20;background:var(--bone)}
+#houseParty .versus{display:none;margin:0;font-size:30px}#houseParty.solo .versus{display:block}#houseParty.solo .who{display:none}
+#partyBots{display:flex;align-items:center;gap:6px;margin-top:10px;font:700 17px/1.2 Titan,sans-serif}#partyBots span{flex:1}#partyBots b{min-width:34px;text-align:center;font-size:26px;font-weight:900}#partyBots button{width:52px;min-height:46px;font:900 26px/1 Titan,sans-serif;color:var(--text);background:#4d646c}#partyBots button:disabled{opacity:.35}
 #partyNote.past{color:var(--signal)}
 #endHead{display:flex;align-items:center;justify-content:center;gap:18px;margin:14px 0 0;font-weight:700}#endHead b{position:relative;font-size:26px;font-weight:900;color:var(--charge)}#endHead .lost{color:#ff8a61}#endHead b+b::before{content:"";position:absolute;inset-inline-start:-12px;top:42%;width:6px;height:6px;background:var(--dim)}
 #house:has(.banner) :is(#houseAim,#houseNote,#houseBig,#houseFire){visibility:hidden}
 @media(prefers-reduced-motion:reduce){#houseRole{animation:none}}
-@media(orientation:landscape) and (max-height:500px){#houseRole{inset:auto 0 12px;padding:40px 22px 12px}#houseRole h2{font-size:26px}#houseRole p{font-size:15px}#houseParty{max-height:calc(100% - 24px);overflow:auto}#houseParty .go .second{min-height:50px}#house.hunt #houseFeed{top:calc(150px + env(safe-area-inset-top))}#houseParty{left:auto;right:calc(72px + env(safe-area-inset-right));width:330px;top:auto;bottom:12px;padding:10px 12px}#partyCode{font-size:32px}#partyReady{min-height:50px}#houseFire{bottom:calc(46px + env(safe-area-inset-bottom))}#houseBig{inset:14% 0 auto}#endTitle{font-size:40px}#endList{margin-top:8px}#houseEnd{justify-content:flex-start}#houseFeed{top:calc(86px + env(safe-area-inset-top))}}
+@media(orientation:landscape) and (max-height:500px){#houseRole{inset:auto 0 12px;padding:40px 22px 12px}#houseRole h2{font-size:26px}#houseRole p{font-size:15px}#houseParty{max-height:calc(100% - 24px);overflow:auto;touch-action:pan-y}#houseParty.solo .versus{display:none}#houseParty.solo #partyList{margin-top:0}#houseParty .pick,#partyBots{margin-top:7px}#houseParty .pick button,#partyBots button{min-height:42px}#partyNote{margin-top:7px}#houseParty .go{position:sticky;bottom:0;margin-top:7px}#houseParty .go .second{min-height:50px}#house.hunt #houseFeed{top:calc(150px + env(safe-area-inset-top))}#houseParty{left:auto;right:calc(72px + env(safe-area-inset-right));width:330px;top:auto;bottom:12px;padding:10px 12px}#partyCode{font-size:32px}#partyReady{min-height:50px}#houseFire{bottom:calc(46px + env(safe-area-inset-bottom))}#houseBig{inset:14% 0 auto}#endTitle{font-size:40px}#endList{margin-top:8px}#houseEnd{justify-content:flex-start}#houseFeed{top:calc(86px + env(safe-area-inset-top))}}
 /* A phone on its side: the weapon beside its choices, and a view of the house that stays open. */
 @media(orientation:landscape) and (max-height:500px){
   #weaponSheet{max-width:720px;max-height:calc(100dvh - 12px);padding-top:16px}

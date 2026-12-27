@@ -58,6 +58,18 @@ export class NetError extends Error {
   }
 }
 
+/** The anonymous tag says that nobody holds this phone. Any server passes it along. */
+export const BOT = 'b0700000-0000-4000-8000-';
+export const isBot = (p: { tag: string | null }) => !!p.tag?.startsWith(BOT);
+
+/** Whoever runs the room: the database, or this phone itself for a round against the computer. */
+export interface Server {
+  readonly solo?: boolean;
+  rpc<T>(fn: string, args: object, keepalive?: boolean): Promise<T>;
+  /** Returns a way to stop listening. */
+  listen(topic: string, hear: { state: (s: RoomState) => void; hit: (h: HitEvent) => void; link: (on: boolean) => void }): () => void;
+}
+
 async function rpc<T>(fn: string, args: object, keepalive = false): Promise<T> {
   const abort = new AbortController();
   const timer = setTimeout(() => abort.abort(), 7000);
@@ -80,13 +92,34 @@ async function rpc<T>(fn: string, args: object, keepalive = false): Promise<T> {
   }
 }
 
+export const online: Server = {
+  rpc,
+  listen(topic, hear) {
+    const client = new RealtimeClient(`${URL_BASE.replace(/^http/, 'ws')}/realtime/v1`, { params: { apikey: KEY }, accessToken: async () => KEY });
+    client
+      .channel(topic, { config: { private: true } })
+      .on('broadcast', { event: 'state' }, ({ payload }) => hear.state(payload as RoomState))
+      .on('broadcast', { event: 'hit' }, ({ payload }) => hear.hit(payload as HitEvent))
+      .subscribe((status, err) => {
+        hear.link(status === 'SUBSCRIBED');
+        if (status !== 'SUBSCRIBED' && status !== 'CLOSED') console.warn('realtime', status, err?.message ?? '');
+      });
+    return () => {
+      void client.removeAllChannels().then(() => undefined);
+      void client.disconnect();
+    };
+  },
+};
+
 export class Room {
   onState: (s: RoomState) => void = () => {};
   onHit: (h: HitEvent) => void = () => {};
   onLink: (connected: boolean) => void = () => {};
   onGone: () => void = () => {};
   private seat: Seat | null = null;
-  private client: RealtimeClient | null = null;
+  /** Changed only between rooms. */
+  server: Server = online;
+  private deaf: (() => void) | null = null;
   private timer = 0;
   private lastAt = 0;
 
@@ -94,12 +127,14 @@ export class Room {
     return this.seat?.player ?? '';
   }
 
-  async create(name: string, house: number | null = null) {
-    this.sit(await rpc('create_room', { p_name: name, p_tag: myTag(), p_house: house }));
+  async create(name: string, house: number | null = null, server: Server = online) {
+    this.server = server;
+    this.sit(await server.rpc('create_room', { p_name: name, p_tag: myTag(), p_house: house }));
   }
 
   async join(code: string, name: string) {
-    this.sit(await rpc('join_room', { p_code: code, p_name: name, p_tag: myTag() }));
+    this.server = online;
+    this.sit(await online.rpc('join_room', { p_code: code, p_name: name, p_tag: myTag() }));
   }
 
   /** Returns to the same seat after an accidental page reload. */
@@ -110,7 +145,7 @@ export class Room {
     } catch { /* storage unavailable */ }
     if (!seat) return false;
     try {
-      const state = await rpc<RoomState>('sync_room', { p_player: seat.player, p_secret: seat.secret });
+      const state = await this.server.rpc<RoomState>('sync_room', { p_player: seat.player, p_secret: seat.secret });
       this.sit({ ...seat, state });
       return true;
     } catch {
@@ -123,29 +158,28 @@ export class Room {
     this.close();
     this.seat = seat;
     this.lastAt = 0;
-    try {
+    if (!this.server.solo) try {
       sessionStorage.setItem(STORE, JSON.stringify(seat));
     } catch { /* storage unavailable */ }
     this.accept(state);
-    this.client = new RealtimeClient(`${URL_BASE.replace(/^http/, 'ws')}/realtime/v1`, { params: { apikey: KEY }, accessToken: async () => KEY });
-    this.client
-      .channel(seat.topic, { config: { private: true } })
-      .on('broadcast', { event: 'state' }, ({ payload }) => this.accept(payload as RoomState))
-      .on('broadcast', { event: 'hit' }, ({ payload }) => {
-        this.accept((payload as HitEvent).state);
-        this.onHit(payload as HitEvent);
-      })
-      .subscribe((status, err) => {
-        this.onLink(status === 'SUBSCRIBED');
+    this.deaf = this.server.listen(seat.topic, {
+      state: (s) => this.accept(s),
+      hit: (h) => {
+        this.accept(h.state);
+        this.onHit(h);
+      },
+      link: (on) => {
+        this.onLink(on);
         // Catch up on anything missed while joining or reconnecting.
-        if (status === 'SUBSCRIBED') void this.sync();
-        else if (status !== 'CLOSED') console.warn('realtime', status, err?.message ?? '');
-      });
+        if (on) void this.sync();
+      },
+    });
     this.timer = window.setInterval(() => void this.sync(), SYNC_MS);
   }
 
   /** Messages can arrive out of order; only newer server states count. */
-  private accept(s: RoomState) {
+  /** News from any source; older ones are ignored. */
+  accept(s: RoomState) {
     if (s.at < this.lastAt) return;
     this.lastAt = s.at;
     this.onState(s);
@@ -160,7 +194,7 @@ export class Room {
     if (!this.seat || document.hidden) return;
     const { player } = this.seat;
     try {
-      const s = await rpc<RoomState>('sync_room', this.auth());
+      const s = await this.server.rpc<RoomState>('sync_room', this.auth());
       if (this.me === player) this.accept(s);
     } catch (e) {
       if (this.me !== player || (e as NetError).code !== 'gone') return;
@@ -171,32 +205,32 @@ export class Room {
   }
 
   async ready(on: boolean) {
-    this.accept(await rpc<RoomState>('set_ready', { ...this.auth(), p_ready: on }));
+    this.accept(await this.server.rpc<RoomState>('set_ready', { ...this.auth(), p_ready: on }));
   }
 
   /** Shares the shirt colour of a player this phone has just scanned. */
   async shirt(target: string, shirt: Tone | null) {
-    this.accept(await rpc<RoomState>('set_shirt', { ...this.auth(), p_target: target, p_shirt: shirt }));
+    this.accept(await this.server.rpc<RoomState>('set_shirt', { ...this.auth(), p_target: target, p_shirt: shirt }));
   }
 
   async stations(rooms: RoomName[]) {
-    this.accept(await rpc<RoomState>('set_stations', { ...this.auth(), p_stations: rooms }));
+    this.accept(await this.server.rpc<RoomState>('set_stations', { ...this.auth(), p_stations: rooms }));
   }
 
   /** Agrees to highlight clips, or stops them for the whole room. */
   async clips(on: boolean) {
-    this.accept(await rpc<RoomState>('set_clips', { ...this.auth(), p_on: on }));
+    this.accept(await this.server.rpc<RoomState>('set_clips', { ...this.auth(), p_on: on }));
   }
 
   async scan(station: number) {
-    const r = await rpc<ScanResult>('scan_station', { ...this.auth(), p_station: station });
+    const r = await this.server.rpc<ScanResult>('scan_station', { ...this.auth(), p_station: station });
     if (r.state) this.accept(r.state);
     return r;
   }
 
   /** `target` is the player this phone recognised, or null for a miss. */
   async shoot(target: string | null) {
-    const r = await rpc<ShotResult>('shoot', { ...this.auth(), p_target: target });
+    const r = await this.server.rpc<ShotResult>('shoot', { ...this.auth(), p_target: target });
     if (r.state) this.accept(r.state);
     return r;
   }
@@ -204,35 +238,35 @@ export class Room {
   // ---------- The house of characters ----------
 
   async house(no: number) {
-    this.accept(await rpc<RoomState>('set_house', { ...this.auth(), p_house: no }));
+    this.accept(await this.server.rpc<RoomState>('set_house', { ...this.auth(), p_house: no }));
   }
 
   /** Tells the others, and the server, which weapon this player holds. */
   async arm(weapon: OwnWeapon) {
-    this.accept(await rpc<RoomState>('set_weapon', { ...this.auth(), p_weapon: weapon }));
+    this.accept(await this.server.rpc<RoomState>('set_weapon', { ...this.auth(), p_weapon: weapon }));
   }
 
   async free(on: boolean) {
-    this.accept(await rpc<RoomState>('set_free', { ...this.auth(), p_free: on }));
+    this.accept(await this.server.rpc<RoomState>('set_free', { ...this.auth(), p_free: on }));
   }
 
   /** Says where this player is, and hears where the others are. */
   walk(n: number, jump: number, x: number, z: number, yaw: number, pitch: number) {
-    return rpc<WalkReply>('house_move', { ...this.auth(), p_n: n, p_jump: jump, p_x: x, p_z: z, p_yaw: yaw, p_pitch: pitch });
+    return this.server.rpc<WalkReply>('house_move', { ...this.auth(), p_n: n, p_jump: jump, p_x: x, p_z: z, p_yaw: yaw, p_pitch: pitch });
   }
 
   pass(to: string, note: unknown) {
-    return rpc<null>('house_note', { ...this.auth(), p_to: to, p_note: note });
+    return this.server.rpc<null>('house_note', { ...this.auth(), p_to: to, p_note: note });
   }
 
   async fire(target: string | null, x: number, z: number, dir: number[], end: number[], seen: number[] | null) {
-    const r = await rpc<ShotResult>('house_shoot', { ...this.auth(), p_target: target, p_x: x, p_z: z, p_dir: dir, p_end: end, p_seen: seen });
+    const r = await this.server.rpc<ShotResult>('house_shoot', { ...this.auth(), p_target: target, p_x: x, p_z: z, p_dir: dir, p_end: end, p_seen: seen });
     if (r.state) this.accept(r.state);
     return r;
   }
 
   leave() {
-    if (this.seat) void rpc('leave_room', this.auth(), true).catch(() => {});
+    if (this.seat) void this.server.rpc('leave_room', this.auth(), true).catch(() => {});
     this.close();
     this.forget();
   }
@@ -246,8 +280,7 @@ export class Room {
 
   private close() {
     clearInterval(this.timer);
-    if (this.client) void this.client.removeAllChannels().then(() => undefined);
-    void this.client?.disconnect();
-    this.client = null;
+    this.deaf?.();
+    this.deaf = null;
   }
 }

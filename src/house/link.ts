@@ -72,6 +72,10 @@ export class Link {
   onShot: (id: string, end: [number, number, number]) => void = () => {};
   /** Off while nothing moves, to save battery and requests. */
   live = false;
+  /** Computer players that live on this phone need no news about themselves. */
+  own: (id: string) => boolean = () => false;
+  /** Nobody holds a phone there. */
+  bot: (id: string) => boolean = () => false;
   private readonly peers = new Map<string, Peer>();
   private readonly shots = new Map<string, { server: number; direct: number }>();
   private jump = -1;
@@ -92,14 +96,14 @@ export class Link {
     return `${Math.round(this.trip)} ms server, ${[...this.peers.keys()].filter((id) => this.direct(id)).length}/${this.tracks.size} direct`;
   }
   direct(id: string) {
-    return performance.now() - (this.peers.get(id)?.heard ?? -1e9) < FRESH_MS;
+    return this.own(id) || performance.now() - (this.peers.get(id)?.heard ?? -1e9) < FRESH_MS;
   }
 
   /** Sends at once, so the server knows where a shot came from. */
   private async report() {
     const now = performance.now();
     const all = [...this.tracks.keys()];
-    const every = !this.live ? 450 : all.length && all.every((id) => this.direct(id)) ? 260 : 170;
+    const every = this.room.server.solo ? 40 : !this.live ? 450 : all.length && all.every((id) => this.direct(id)) ? 260 : 170;
     if (document.hidden || this.closed || this.flying >= 3 || now - this.sentAt < every) return;
     this.sentAt = now;
     this.flying++;
@@ -122,6 +126,7 @@ export class Link {
     }
     for (const id of this.tracks.keys()) if (!r.others.some((o) => o.id === id)) this.drop(id);
     for (const o of r.others) {
+      if (this.own(o.id)) continue;
       const t = this.track(o.id);
       this.place(t, o.jump, { x: o.at[0], z: o.at[1], yaw: o.at[2], pitch: o.at[3] }, now - o.age, now, false, this.direct(o.id));
       const s = this.shots.get(o.id);
@@ -130,9 +135,18 @@ export class Link {
         if (o.shots > s.server && o.shot && !this.direct(o.id)) this.onShot(o.id, o.shot);
         s.server = o.shots;
       }
-      if (!this.peers.has(o.id) && this.room.me < o.id) void this.call(o.id);
+      if (!this.bot(o.id) && !this.peers.has(o.id) && this.room.me < o.id) void this.call(o.id);
     }
     for (const { from, note } of r.mail ?? []) void this.answer(from, note as Note);
+  }
+
+  /** A computer player of this phone took a step, or fired. */
+  local(id: string, now: number, p: Place & { jump: number; shots: number; end: number[] }) {
+    if (this.closed) return;
+    this.place(this.track(id), p.jump, { x: p.x, z: p.z, yaw: p.yaw, pitch: p.pitch }, now, now, true);
+    const s = this.shots.get(id);
+    if (s && p.shots > s.direct) this.onShot(id, p.end as [number, number, number]);
+    this.shots.set(id, { server: -1, direct: p.shots });
   }
 
   private track(id: string) {

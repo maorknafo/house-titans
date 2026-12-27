@@ -18,9 +18,11 @@ export class Body {
   private vz = 0;
   private readonly free: Area[];
   private readonly solid: Area[];
+  private readonly plan: Pick<Layout, 'rooms' | 'doors' | 'blocks'>;
 
   constructor(plan: Pick<Layout, 'rooms' | 'doors' | 'blocks' | 'start'>) {
     const r = RADIUS;
+    this.plan = plan;
     ({ x: this.x, z: this.z, yaw: this.yaw } = plan.start);
     this.free = [
       ...plan.rooms.map(({ area: [a, b, c, d] }): Area => [a + r, b - r, c + r, d - r]),
@@ -33,6 +35,13 @@ export class Body {
   fits(x: number, z: number) {
     const inside = ([a, b, c, d]: Area) => x > a && x < b && z > c && z < d;
     return this.free.some(inside) && !this.solid.some(inside);
+  }
+
+  /** What the server allows: not inside a wall or furniture, but as close to them as one likes (game.can_stand). */
+  stands(x: number, z: number) {
+    const inside = ([a, b, c, d]: readonly number[]) => x >= a && x <= b && z >= c && z <= d;
+    const { rooms, doors, blocks } = this.plan;
+    return (rooms.some((r) => inside(r.area)) || doors.some((r) => inside(r.area))) && !blocks.some(inside);
   }
 
   put(x: number, z: number, yaw = this.yaw) {

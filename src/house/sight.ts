@@ -33,6 +33,19 @@ export class Sight {
   }
 }
 
+/** Width and height of a person. A little narrower than the server allows, so a hit seen here is almost always confirmed. The armour of the Titan is larger. */
+export const figure = (titan: boolean): [wide: number, tall: number] => (titan ? [0.42, 1.96] : [0.36, 1.88]);
+
+/** How far along a line it meets a standing person, or 0. `far` is where a wall stops the line. */
+export function meets(o: Vec, dir: Vec, far: number, at: { x: number; z: number }, wide: number, tall: number): number {
+  const flat = dir[0] ** 2 + dir[2] ** 2;
+  if (flat <= 0.02) return 0;
+  const t = ((at.x - o[0]) * dir[0] + (at.z - o[2]) * dir[2]) / flat;
+  const y = o[1] + dir[1] * t;
+  if (t <= 0 || y < 0 || y > tall || t - 0.15 > far) return 0;
+  return Math.hypot(o[0] + dir[0] * t - at.x, o[2] + dir[2] * t - at.z) > wide ? 0 : t;
+}
+
 /** The part of a line inside a box, or null. */
 function within(b: Box, o: Vec, d: Vec, pad: number, most: number): [number, number] | null {
   let t0 = 0;

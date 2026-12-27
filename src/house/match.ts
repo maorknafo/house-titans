@@ -3,11 +3,12 @@ import { banner } from '../banner';
 import { buzz } from '../device';
 import { accuracy, type Clocks, clocks, outcome, tally, titleOf } from '../hud';
 import { t } from '../i18n';
-import type { HitEvent, NetError, Player, Room, RoomState } from '../net';
+import { type HitEvent, isBot, type NetError, type Player, type Room, type RoomState } from '../net';
 import { prefs } from '../prefs';
 import { record, rivalOf } from '../rivals';
 import { sfx } from '../sound';
 import type { OwnWeapon } from '../weapons/rig';
+import type { Crew, Level } from './bots';
 import { allied, Arena, roleIn, weaponIn } from './arena';
 import { Link } from './link';
 import { COLORS } from './people';
@@ -17,6 +18,22 @@ const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getEleme
 const JITTER_MS = 60;
 /** How long the last blow of a hunt is watched before the results. */
 const WATCH_MS = 2600;
+const LEVELS: Level[] = ['easy', 'normal', 'hard'];
+const SEATS = 'house-titans-bots';
+const LIKED = 'house-titans-solo';
+/** How this player likes to meet the computer. */
+const liked = (): { count: number; level: Level; free: boolean } => {
+  let was: { count?: unknown; level?: unknown; free?: unknown } = {};
+  try {
+    was = JSON.parse(localStorage.getItem(LIKED) ?? '{}');
+  } catch { /* first time */ }
+  return { count: Math.min(5, Math.max(1, Number(was.count) || 3)), level: LEVELS.includes(was.level as Level) ? (was.level as Level) : 'easy', free: was.free !== false };
+};
+const save = (what: object) => {
+  try {
+    localStorage.setItem(LIKED, JSON.stringify({ ...liked(), ...what }));
+  } catch { /* private mode */ }
+};
 type Phase = 'alone' | 'lobby' | 'count' | 'live' | 'over';
 
 /** A round between friends in a random house: what the screen shows, and what happens when. The server decides. */
@@ -49,12 +66,22 @@ export class Match {
   private watched = false;
   /** Set while the server hears about another weapon or another way to play. */
   private arming = false;
+  /** The computer players this phone brought along. */
+  private crew: Crew | null = null;
 
   constructor(private readonly room: Room) {
     $('partyReady').addEventListener('click', () => void this.ready());
     $('endReady').addEventListener('click', () => void this.ready());
     $('modeHunt').addEventListener('click', () => void this.mode(false));
     $('modeFree').addEventListener('click', () => void this.mode(true));
+    $('botMore').addEventListener('click', () => void this.bots(1));
+    $('botLess').addEventListener('click', () => void this.bots(-1));
+    for (const level of LEVELS) $(`level_${level}`).addEventListener('click', () => {
+      if (this.crew) this.crew.level = level;
+      save({ level });
+      sfx.slide();
+      this.render();
+    });
     window.setInterval(() => this.tick(), 100);
   }
 
@@ -110,12 +137,22 @@ export class Match {
     arena.set(this.s, this.room.me);
     walk.hold(this.weaponNow);
     if (this.pending) this.put();
+    arena.onFrame = (dt, now) => this.step(dt, now);
+    this.crew?.enter(walk.world.layout);
     this.follow();
+  }
+
+  private step(dt: number, now: number) {
+    const { crew, link } = this;
+    if (!crew || !link) return;
+    crew.step(dt);
+    for (const [id, b] of crew.bots) link.local(id, now, b.told);
   }
 
   /** The house is being replaced; the room and its connections stay. */
   empty() {
     this.walk = this.arena = null;
+    this.crew?.enter(null);
     this.loading = 0;
     this.render();
   }
@@ -131,7 +168,17 @@ export class Match {
       // Those who are out stay where they fell until they return.
       if (!this.out) this.put();
     };
-    link.onShot = (id, end) => this.phase === 'live' && this.arena?.shot(id, end);
+    link.own = (id) => !!this.crew?.has(id);
+    link.bot = (id) => {
+      const p = this.player(id);
+      return !!p && isBot(p);
+    };
+    link.onShot = (id, end) => {
+      if (this.phase !== 'live') return;
+      this.arena?.shot(id, end);
+      const at = this.crew && !this.crew.has(id) && this.crew.where(id);
+      if (at) this.crew!.noise(id, at);
+    };
     return link;
   }
 
@@ -145,6 +192,8 @@ export class Match {
   state(s: RoomState) {
     const before = this.s;
     this.s = s;
+    if (!before && !this.room.server.solo) void this.regain(s);
+    this.crew?.state(s);
     // The last look at a round is its result. A new house may already be on the way.
     if (s.phase === 'over') this.ended = s;
     const early = !!this.clock && this.clock.end - performance.now() > 400;
@@ -170,11 +219,66 @@ export class Match {
     });
   }
 
+  /** Computer players are made when somebody first asks for them. */
+  private async gather() {
+    if (this.crew) return this.crew;
+    const { Crew } = await import('./bots');
+    const crew = (this.crew ??= new Crew(this.room.server));
+    crew.level = liked().level;
+    crew.onState = (s) => this.crew === crew && this.room.accept(s);
+    crew.others = (id) => {
+      if (id === this.room.me) return this.walk?.body ?? null;
+      const t = this.link?.tracks.get(id);
+      return t?.known ? t.read(performance.now()) : null;
+    };
+    if (this.walk) crew.enter(this.walk.world.layout);
+    if (this.s) crew.state(this.s);
+    return crew;
+  }
+
+  /** Against the computer: as many and as good as last time. */
+  async solo() {
+    const { count, free } = liked();
+    const crew = await this.gather();
+    if (!free) await this.room.free(false);
+    while (crew.size < count) await crew.add('', t('botNames').split(','));
+    this.render();
+  }
+
+  private async bots(by: 1 | -1) {
+    const { s } = this;
+    if (this.busy || !s) return;
+    this.busy = true;
+    try {
+      const crew = await this.gather();
+      if (by > 0) await crew.add(s.code, t('botNames').split(','));
+      else await crew.remove();
+      sfx.slide();
+      if (this.room.server.solo) save({ count: crew.size });
+      else sessionStorage.setItem(SEATS, JSON.stringify({ code: s.code, seats: crew.saved }));
+    } catch (e) {
+      this.note(t((e as NetError).code === 'full' ? 'full' : 'noLink'));
+    } finally {
+      this.busy = false;
+      this.render();
+    }
+  }
+
+  /** The page was loaded again in the middle of a room. */
+  private async regain(s: RoomState) {
+    try {
+      const { code, seats } = JSON.parse(sessionStorage.getItem(SEATS) ?? '{}');
+      if (code !== s.code || !seats?.length) return;
+      (await this.gather()).restore(seats.filter((q: { p_player: string }) => s.players.some((p) => p.id === q.p_player)));
+    } catch { /* nothing was kept */ }
+  }
+
   private async mode(free: boolean) {
     if (this.busy || !this.s || this.s.free === free) return;
     this.busy = true;
     try {
       await this.room.free(free);
+      if (this.room.server.solo) save({ free });
       sfx.slide();
     } catch {
       this.note(t('noLink'));
@@ -200,6 +304,8 @@ export class Match {
   }
 
   leave() {
+    this.crew?.leave();
+    this.crew = null;
     this.link?.close();
     this.link = null;
     this.arena?.dispose();
@@ -248,7 +354,7 @@ export class Match {
           announce(this.ended.mode === 'hunt' && !this.watched ? (this.ended.side === 'hunters' ? 'titanDown' : 'titanRules') : verdict, 700);
           // A rivalry is between two.
           const [foe, more] = this.ended.players.filter((p) => p !== me);
-          if (foe && !more && this.ended.mode === 'duel') record(`${me.id}/${this.ended.round}`, foe.tag, foe.name, how);
+          if (foe && !isBot(foe) && !more && this.ended.mode === 'duel') record(`${me.id}/${this.ended.round}`, foe.tag, foe.name, how);
         }
         this.watched = false;
         buzz([80, 60, 160]);
@@ -342,6 +448,7 @@ export class Match {
     this.lastShot = now;
     const weapon = this.weaponNow;
     const shot = arena.shoot(weapon);
+    if (this.walk) this.crew?.noise(me.id, this.walk.body);
     $('houseLoadRing').animate([{ strokeDashoffset: 100 }, { strokeDashoffset: 0 }], { duration: me.cooldownMs + JITTER_MS });
     if (me.cooldownMs > 700) window.setTimeout(() => this.phase === 'live' && !this.out && sfx.ready(weapon), me.cooldownMs);
     const them = shot.target ? this.player(shot.target) : undefined;
@@ -368,6 +475,7 @@ export class Match {
   }
 
   hit(h: HitEvent) {
+    this.crew?.hit(h.by, h.target);
     if (this.phase !== 'live') return;
     if (h.out && h.state.phase === 'live') {
       const line = this.story.tell(h, this.room.me);
@@ -453,6 +561,7 @@ export class Match {
       li.style.setProperty('--c', this.side(of, p));
       li.classList.toggle('me', p.id === me?.id);
       li.classList.toggle('rdy', p.ready);
+      li.classList.toggle('bot', isBot(p));
       const name = document.createElement('span');
       name.textContent = p.name;
       const b = document.createElement('b');
@@ -460,13 +569,22 @@ export class Match {
       li.append(name, b);
       return li;
     };
-    const waiting = (alone: string) => (s.players.length < 2 ? alone : ready ? t('readyCount', ready, s.players.length) : '');
+    const solo = !!this.room.server.solo;
+    const waiting = (alone: string) => (solo ? '' : s.players.length < 2 ? alone : ready ? t('readyCount', ready, s.players.length) : '');
     if (phase === 'lobby') {
+      $('houseParty').classList.toggle('solo', solo);
       $('partyCode').textContent = s.code;
-      $('partyList').replaceChildren(...s.players.map((p) => chip(p, !p.online ? t('offline') : p.ready ? t('ready') : p.title !== null ? titleOf(p) : p.id === me?.id ? t('thisPhone') : t('inRoom'))));
+      const bots = s.players.filter(isBot).length;
+      const own = this.crew?.size ?? 0;
+      $('botCount').textContent = String(bots);
+      $<HTMLButtonElement>('botMore').disabled = s.players.length >= s.maxPlayers;
+      $<HTMLButtonElement>('botLess').disabled = own <= (solo ? 1 : 0);
+      $('partyLevel').hidden = !own;
+      for (const level of LEVELS) $(`level_${level}`).setAttribute('aria-pressed', String(level === this.crew?.level));
+      $('partyList').replaceChildren(...s.players.map((p) => chip(p, isBot(p) ? t('computer') : solo ? '' : !p.online ? t('offline') : p.ready ? t('ready') : p.title !== null ? titleOf(p) : p.id === me?.id ? t('thisPhone') : t('inRoom'))));
       const foe = s.players.length === 2 ? s.players.find((p) => p !== me) : undefined;
       const past = rivalOf(foe?.tag);
-      const rule = hunt ? t('houseHunt') : past ? (past.last === 'lose' ? t('owe', past.name) : t('headLine', past.name, past.won, past.lost)) : `${t('partyRule')}${foe ? ` ${t('goalMore')}` : ''}`;
+      const rule = hunt ? t(solo ? 'soloHunt' : 'houseHunt') : past ? (past.last === 'lose' ? t('owe', past.name) : t('headLine', past.name, past.won, past.lost)) : `${t('partyRule')}${foe ? ` ${t('goalMore')}` : ''}`;
       $('partyNote').textContent = waiting(t('partyAlone')) || rule;
       $('partyNote').classList.toggle('past', !!past && !ready);
       $('partyMode').hidden = s.players.length < 3;
@@ -475,7 +593,7 @@ export class Match {
       const b = $<HTMLButtonElement>('partyReady');
       b.hidden = s.players.length < 2;
       b.disabled = !here && !me?.ready;
-      b.textContent = t(me?.ready ? 'notReady' : 'imReady');
+      b.textContent = t(solo ? 'start' : me?.ready ? 'notReady' : 'imReady');
     }
     if (phase === 'count' || phase === 'live') {
       const titan = hunt ? s.players.find((p) => p.role === 'titan') : undefined;

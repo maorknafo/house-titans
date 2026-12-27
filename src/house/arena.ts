@@ -9,17 +9,11 @@ import type { Link, Place } from './link';
 import { Marks } from './marks';
 import { COLORS, PEOPLE, Person } from './people';
 import { Shadow } from './shadow';
-import { Sight } from './sight';
+import { figure, meets, Sight } from './sight';
 import type { Walk } from './walk';
 
 /** The height the server measures shots from. */
 const EYE = 1.6;
-/** A little narrower than the server allows, so a hit seen here is almost always confirmed. */
-const WIDE = 0.36;
-const TALL = 1.88;
-/** The armour of the Titan is broader and taller. The server allows both. */
-const TITAN_WIDE = 0.42;
-const TITAN_TALL = 1.96;
 /** Signal orange belongs to rivals and the Titan, cyan to this player and their side. */
 const OURS = 0x59dcff;
 const THEIRS = 0xff7a3c;
@@ -92,6 +86,8 @@ const MAX_SPARKS = 160;
 export class Arena {
   /** A rival is under the crosshair. */
   onTarget = false;
+  /** Before anything is drawn. */
+  onFrame: (dt: number, now: number) => void = () => {};
   onAim: (on: boolean) => void = () => {};
   onReady: () => void = () => {};
   /** Asked on every frame while the trigger is held. */
@@ -239,14 +235,10 @@ export class Arena {
     const dir: [number, number, number] = [-Math.sin(yaw) * c, Math.sin(pitch), -Math.cos(yaw) * c];
     let far = this.sight.far(o, dir);
     let id: string | null = null;
-    const flat = c * c;
-    if (flat > 0.02) for (const [key, g] of this.guests) {
+    for (const [key, g] of this.guests) {
       if (!g.at || g.out || !g.ready || g.ally) continue;
-      const titan = g.wear === 'titan';
-      const t = ((g.at.x - x) * dir[0] + (g.at.z - z) * dir[2]) / flat;
-      const y = EYE + dir[1] * t;
-      if (t <= 0 || y < 0 || y > (titan ? TITAN_TALL : TALL) || t - 0.15 > far) continue;
-      if (Math.hypot(x + dir[0] * t - g.at.x, z + dir[2] * t - g.at.z) > (titan ? TITAN_WIDE : WIDE)) continue;
+      const t = meets(o, dir, far, g.at, ...figure(g.wear === 'titan'));
+      if (!t) continue;
       far = Math.max(0.1, t - 0.12);
       id = key;
     }
@@ -383,6 +375,7 @@ export class Arena {
   }
 
   frame(dt: number, now: number, walk: Walk) {
+    this.onFrame(dt, now);
     const { world, camera } = walk;
     this.eye.copy(camera.position);
     this.right.setFromMatrixColumn(camera.matrixWorld, 0);

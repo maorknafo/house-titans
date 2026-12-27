@@ -66,3 +66,11 @@ To rebuild, in an empty work folder (Python 3.13):
 - `src/house/people.ts` animates and draws a person, `armour.ts` dresses the Titan and its side, `arena.ts` draws friends and shots, `match.ts` runs the round and its screens.
 - People and their movements are from [Microsoft Rocketbox](https://github.com/microsoft/Microsoft-Rocketbox) (MIT, licence in `public/house/people`). `v/bin/python tools/house/people.py <checkout> public/house/people` makes the files.
 - `tests/walls.mjs` compares phones and server in 9,999 houses and checks the rules. `tests/titan.cjs` plays a hunt. `tests/fight.cjs` plays with two browsers; `ROUTE=server` with `LAG=300` on `tests/server.mjs` is like two distant homes.
+
+### Computer players
+
+"Vs computer" plays a round on this phone alone; in a room of friends every phone can bring computer players along.
+
+- `src/house/referee.ts` is a small server on the phone: the same calls, rules and numbers as the database (it reads `supabase/rules.sql` and `supabase/house.sql`). `Room` in `src/net.ts` talks to either one. Rooms of a house that were opened before also work without a connection.
+- `src/house/bots.ts` is the player: ways through the house, eyes, ears, aim. It walks and shoots through the ordinary calls, so the server judges it like anyone else. Its tag begins with `b0700000`; phones show it as a computer, keep no rivalry with it and do not try to connect to it. The phone that brought it moves it, and takes it along when leaving.
+- `tests/bots.mjs` plays about 120 rounds without a screen: nobody stuck, each level stronger than the last, a hunt either side can win. `tests/referee.mjs` compares the referee with the database shot by shot. `tests/solo.cjs` plays in the browser.

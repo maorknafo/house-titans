@@ -43,6 +43,7 @@
       <button id="openRivals" class="cell" aria-haspopup="dialog"><span id="rivalName"></span><b id="rivalScore"></b></button>
     </div>
     <button id="play" class="plate" data-t="play"></button>
+    <button id="openSolo" class="second" data-t="openSolo"></button>
     <div class="pair"><button id="openJoin" class="second" aria-haspopup="dialog" data-t="join"></button><button id="openHouse" class="second" data-t="openHouse"></button></div>
     <p id="homeNote" class="note" role="alert"></p>
   </div>
@@ -149,11 +150,14 @@
   <div id="houseFire" role="button" data-label="fire"><svg viewBox="0 0 60 60" aria-hidden="true"><circle cx="30" cy="30" r="13"/><path d="M30 4V17M30 43V56M4 30H17M43 30H56"/><circle id="houseLoadRing" cx="30" cy="30" r="28" pathLength="100"/></svg></div>
   <section id="houseRole"><h2 id="houseRoleTitle"></h2><p id="houseRoleText"></p></section>
   <section id="houseOut" aria-live="assertive"><h2 id="houseOutTitle"></h2><p data-t="houseOutText"></p><b id="houseOutLeft"></b></section>
-  <button id="housePlay" class="plate" data-t="housePlay"></button>
+  <div id="houseStart"><button id="houseSolo" class="plate" data-t="openSolo"></button><button id="housePlay" class="second" data-t="housePlay"></button></div>
   <section id="houseParty">
+    <h2 class="versus" data-t="openSolo"></h2>
     <div class="who"><p id="partyCode" dir="ltr" data-label="roomCode"></p><button id="partyInvite" class="second" data-t="invite"></button></div>
     <ol id="partyList"></ol>
-    <div id="partyMode" role="group"><button id="modeHunt" data-t="modeHunt"></button><button id="modeFree" data-t="modeFree"></button></div>
+    <div id="partyBots"><span id="botLabel" data-t="bots"></span><button id="botLess" data-label="botLess">−</button><b id="botCount" aria-live="polite">0</b><button id="botMore" data-label="botMore">+</button></div>
+    <div id="partyLevel" class="pick" role="group"><button id="level_easy" data-t="easy"></button><button id="level_normal" data-t="normal"></button><button id="level_hard" data-t="hard"></button></div>
+    <div id="partyMode" class="pick" role="group"><button id="modeHunt" data-t="modeHunt"></button><button id="modeFree" data-t="modeFree"></button></div>
     <p id="partyNote" role="status"></p>
     <div class="go"><button id="partyWeapon" class="second" data-label="weapon" aria-haspopup="dialog"><svg viewBox="0 0 52 34" aria-hidden="true"><path/></svg></button><button id="partyReady" class="plate"></button></div>
   </section>

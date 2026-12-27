@@ -6,7 +6,7 @@ import { duck, sfx } from './sound';
 
 export type Line = keyof typeof lines;
 /** A line only cuts off another one when it matters more. */
-const URGENT: Line[] = ['titanDown', 'titanRules', 'victory', 'defeat', 'draw', 'lava', 'blackout'];
+const URGENT: Line[] = ['titanDown', 'titanRules', 'victory', 'defeat', 'draw', 'lava', 'blackout', 'gold', 'power', 'rush', 'rushHunt'];
 const weight = (id: Line) => (URGENT.includes(id) ? 2 : id === 'lastHunter' ? 1 : 0);
 const CAPTION_MS = 2600;
 /** The opening hit rings first, then the voice comes in over it. */

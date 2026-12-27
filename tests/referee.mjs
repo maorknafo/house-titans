@@ -8,9 +8,10 @@ const db = new pg.Client({ connectionString: process.env.DATABASE_URL });
 await db.connect();
 await db.query('set client_min_messages = warning; drop schema if exists game cascade; drop schema if exists realtime cascade; drop schema public cascade; create schema public; grant usage on schema public to public');
 const M = 'supabase/migrations/';
-for (const f of ['tests/stub.sql', M + '001_rooms.sql', 'supabase/rules.sql', ...['002_match', '003_hunt', '004_stations', '005_rivals', '006_clips'].map((n) => `${M}${n}.sql`), 'supabase/house.sql', M + '007_house.sql', M + '008_weapons.sql', M + '009_rooms.sql']) await db.query(fs.readFileSync(f, 'utf8'));
+for (const f of ['tests/stub.sql', M + '001_rooms.sql', 'supabase/rules.sql', ...['002_match', '003_hunt', '004_stations', '005_rivals', '006_clips'].map((n) => `${M}${n}.sql`), 'supabase/house.sql', M + '007_house.sql', M + '008_weapons.sql', M + '009_rooms.sql', M + '010_powers.sql']) await db.query(fs.readFileSync(f, 'utf8'));
 const vite = await createServer({ server: { middlewareMode: true, hmr: false, ws: false }, appType: 'custom', logLevel: 'error' });
-const { Referee } = await vite.ssrLoadModule('/src/house/referee.ts');
+const { RUSH_MS } = await vite.ssrLoadModule('/src/house/rules.ts');
+const { Referee, RULES } = await vite.ssrLoadModule('/src/house/referee.ts');
 const { design } = await vite.ssrLoadModule('/src/house/layout.ts');
 const rules = JSON.parse(fs.readFileSync('public/house/3/house.json'));
 const far = { rpc: async (fn, a) => { const k = Object.keys(a); const r = await db.query(`select public.${fn}(${k.map((n, i) => `${n} => $${i + 1}`)}) as r`, k.map((n) => (n === 'p_note' ? JSON.stringify(a[n]) : a[n]))); return r.rows[0].r; } };
@@ -32,13 +33,14 @@ for (const free of [true, false]) {
   // What must be equal in the two rooms; clocks and names of phones are not.
   const same = (s, t, what) => {
     const plain = (x, side) => ({ phase: x.phase, mode: x.mode, free: x.free, round: x.round, side: x.side, max: x.maxPlayers, out: x.outMs, win: P[side].findIndex((p) => p.player === x.winner),
-      players: x.players.map((p) => ({ slot: p.slot, name: p.name, ready: p.ready, hits: p.hits, elims: p.elims, shots: p.shots, health: p.health, full: p.full, damage: p.damage, cooldownMs: p.cooldownMs, role: p.role, weapon: p.weapon, out: Math.round(p.outIn / 1000), titled: p.title !== null })) });
+      players: x.players.map((p) => ({ slot: p.slot, name: p.name, ready: p.ready, hits: p.hits, elims: p.elims, shots: p.shots, health: p.health, full: p.full, damage: p.damage, cooldownMs: p.cooldownMs, role: p.role, weapon: p.weapon, boost: p.boost, boostIn: Math.round(p.boostIn / 1000), out: Math.round(p.outIn / 1000), titled: p.title !== null })) });
     assert.deepEqual(plain(t, 1), plain(s, 0), what);
     assert.deepEqual(Object.keys(t).sort(), Object.keys(s).filter((k) => k in t).sort());
     assert.deepEqual(Object.keys(t.players[0]).sort(), Object.keys(s.players[0]).sort(), 'the same facts about every player');
   };
   same(...(await all('set_free', 0, { p_free: free })), 'free');
   for (const [k, w] of [[1, 'plasma'], [2, 'rail']]) same(...(await all('set_weapon', k, { p_weapon: w })), 'weapon');
+  const all_ = (k) => all('sync_room', k);
   let st;
   for (let k = 0; k < 4; k++) st = await all('set_ready', k, { p_ready: true });
   assert.ok(st.every((s) => s.phase === 'live'));
@@ -57,6 +59,54 @@ for (const free of [true, false]) {
     const x = l.start.x + (R() - 0.5) * 16, z = l.start.z + (R() - 0.5) * 16;
     assert.equal((await db.query('select game.can_stand($1, $2, $3) as r', [seats[0].state.code, x, z])).rows[0].r, ref.body.stands(x, z));
   }
+  // What lies about: the same kinds of things at the same times, each in a place of its own.
+  assert.equal(RUSH_MS, RULES.powers.rushMs);
+  {
+    const all = await all_(0);
+    for (const s of all) {
+      const lying = s.powers.filter((p) => p.x !== null);
+      assert.equal(new Set(lying.map((p) => `${p.x} ${p.z}`)).size, 4);
+      assert.equal(new Set(lying.map((p) => p.kind)).size, 4);
+      assert.ok(lying.every((p) => ref.spots.some((q) => Math.abs(q.x - p.x) + Math.abs(q.z - p.z) < 1e-6)));
+      const [gold, dark] = ['gold', 'dark'].map((k) => s.powers.find((p) => p.kind === k));
+      assert.ok(Math.abs(gold.closesIn - gold.opensIn - 25000) < 2 && Math.abs(dark.closesIn - dark.opensIn - 15000) < 2);
+      assert.deepEqual([gold, dark].map((p) => Math.round((p.opensIn + 1000) / 54000)).sort(), [1, 2]);
+    }
+    assert.deepEqual(Object.keys(all[0].powers[0]).sort(), Object.keys(all[1].powers[0]).sort());
+  }
+  // Each power is picked up by walking there, and does the same.
+  const who = st[0].players.findIndex((p) => p.role !== 'titan');
+  const titan = st[0].players.findIndex((p) => p.role === 'titan');
+  let n = [1e9, 1e9];
+  const walk = async (k, x, z) => { const j = [(await db.query('select jump from game.walkers where player = $1', [P[0][k].player])).rows[0].jump, ref.seats[k].jump]; return Promise.all([0, 1].map((i) => (i ? ref : far).rpc('house_move', { ...au(i, k), p_n: ++n[i], p_jump: j[i], p_x: x, p_z: z, p_yaw: 0, p_pitch: 0 }))); };
+  for (const [kind, k, health] of [['health', who, 30], ['health', who, 100], ['double', who, 50], ['shield', who, 50], ['fast', who, 50], ['gold', who, 50], ...(titan < 0 ? [] : [['double', titan, 50]])]) {
+    const { x, z } = ref.spots[Math.floor(R() * ref.spots.length)];
+    const others = ref.spots.filter((q) => Math.hypot(q.x - x, q.z - z) > 1);
+    const lie = [{ n: 1, kind, x, z, at: 0, until: null }, ...['health', 'double'].map((q, i) => ({ n: 2 + i, kind: q, x: others[i].x, z: others[i].z, at: 9e5, until: null }))];
+    await db.query('update game.rooms set powers = $1', [JSON.stringify(lie)]);
+    ref.powers = lie;
+    await db.query('update game.players set health = $1, boost_until = null where id = $2', [health, P[0][k].player]);
+    [ref.seats[k].health, ref.seats[k].boostUntil] = [health, 0];
+    await db.query('select game.put($1, $2, $3, 0)', [P[0][k].player, x, z]);
+    ref.put(ref.seats[k], { x, z, yaw: 0 });
+    const [s, t] = await walk(k, x, z);
+    assert.equal(!!t.state, !!s.state, kind);
+    assert.equal(!!s.state, k !== titan && !(kind === 'health' && health === 100), kind);
+    const [a, b] = await all_(0);
+    same(a, b, kind);
+    const mine = a.players[k];
+    if (s.state) {
+      assert.equal(mine.health, kind === 'health' ? 80 : kind === 'gold' ? 100 : 50);
+      assert.equal(mine.boost, kind === 'health' ? null : kind);
+      const next = [a, b].map((q) => q.powers.find((p) => p.n === 1));
+      assert.ok(kind === 'gold' ? next.every((p) => !p) : next.every((p) => Math.abs(p.opensIn - 18000) < 300 && Math.hypot(p.x - x, p.z - z) > 1 && p.kind !== kind), 'another one comes elsewhere');
+    }
+  }
+  ok('powers do the same on the phone and on the server');
+  await db.query(`update game.rooms set powers = '[]'`);
+  ref.powers = [];
+  await db.query('update game.players set health = full_health, boost_until = null');
+  for (const s of ref.seats) [s.health, s.boostUntil] = [s.full, 0];
   let state;
   for (let i = 0; i < 260; i++) {
     const a = Math.floor(R() * 4), b = (a + 1 + Math.floor(R() * 3)) % 4;
@@ -66,6 +116,15 @@ for (const free of [true, false]) {
     for (const [k, [x, z]] of [[a, p], [b, q]]) {
       await db.query('select game.put($1, $2, $3, 0)', [P[0][k].player, x, z]);
       ref.put(ref.seats[k], { x, z, yaw: 0 });
+    }
+    // Now and then somebody has a power, or the end is near.
+    const late = R() < 0.3;
+    await db.query(`update game.rooms set ends_at = clock_timestamp() + $1 * interval '1 second'`, [late ? 20 : 60]);
+    ref.end = clock + (late ? 20000 : 60000);
+    for (const k of [a, b]) {
+      const boost = R() < 0.5 ? ['double', 'shield', 'gold', 'fast'][Math.floor(R() * 4)] : null;
+      await db.query(`update game.players set boost = $1, boost_until = case when $1::text is not null then clock_timestamp() + interval '9 seconds' end where id = $2`, [boost, P[0][k].player]);
+      [ref.seats[k].boost, ref.seats[k].boostUntil] = [boost, boost ? clock + 9000 : 0];
     }
     for (const s of ref.seats) [s.lastShot, s.out, s.safe] = [-1e9, 0, 0];
     const o = [q[0] - p[0], 0.2 + R() * 1.9 - 1.6, q[1] - p[1]].map((v, k) => (k === 1 ? v : v + (R() - 0.5) * 1.1));
@@ -78,7 +137,7 @@ for (const free of [true, false]) {
     if (s.state?.phase === 'over') break;
   }
   if (free) {
-    await db.query(`update game.rooms set ends_at = clock_timestamp()`); await db.query('update game.players set out_until = null'); for (const s of ref.seats) s.out = 0; clock = ref.end + 1;
+    await db.query(`update game.rooms set ends_at = clock_timestamp()`); await db.query('update game.players set out_until = null, boost_until = null'); for (const s of ref.seats) s.out = s.boostUntil = 0; clock = ref.end + 1;
     await all('sync_room', 0);
     state = await all('sync_room', 0);
     // Settling is lazy on the server: whoever looks next sees the title and the next house.

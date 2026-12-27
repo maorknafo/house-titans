@@ -14,6 +14,8 @@ export class Body {
   /** Distance walked, for steps and head movement. */
   walked = 0;
   speed = 0;
+  /** How much faster than usual. */
+  pace = 1;
   private vx = 0;
   private vz = 0;
   private readonly free: Area[];
@@ -58,8 +60,8 @@ export class Body {
   move(dt: number, side: number, ahead: number) {
     const len = Math.max(1, Math.hypot(side, ahead));
     const [s, c] = [Math.sin(this.yaw), Math.cos(this.yaw)];
-    const tx = ((side * c - ahead * s) / len) * SPEED;
-    const tz = ((-side * s - ahead * c) / len) * SPEED;
+    const tx = ((side * c - ahead * s) / len) * SPEED * this.pace;
+    const tz = ((-side * s - ahead * c) / len) * SPEED * this.pace;
     const k = 1 - Math.exp(-dt * 11);
     this.vx += (tx - this.vx) * k;
     this.vz += (tz - this.vz) * k;

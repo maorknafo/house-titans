@@ -1,4 +1,4 @@
-import { BOT, type Player, type RoomState, type Server, type ShotResult, type WalkReply } from '../net';
+import { BOT, type Player, type Power, type RoomState, type Server, type ShotResult, type WalkReply } from '../net';
 import type { OwnWeapon } from '../weapons/rig';
 import { Body } from './body';
 import type { Layout } from './layout';
@@ -24,6 +24,8 @@ const WEAPONS: OwnWeapon[] = ['pulse', 'plasma', 'rail'];
 const EYE = 1.6;
 const CELL = 0.16;
 const FORGET_MS = 7000;
+/** In a power cut. */
+const NIGHT = 3;
 /** Seen from the corner of the eye. */
 const VIEW = 1.05;
 
@@ -243,7 +245,7 @@ export class Bot {
       const d = Math.hypot(at.x - body.x, at.z - body.z);
       const angle = Math.abs(turnTo(body.yaw, Math.atan2(-(at.x - body.x), -(at.z - body.z))));
       const wide = known?.clear ? 2 : d < 1.4 ? 2.4 : VIEW;
-      const clear = angle < wide && (paths.sight.clear([body.x, EYE, body.z], [at.x, 1.55, at.z]) || paths.sight.clear([body.x, EYE, body.z], [at.x, 1, at.z]));
+      const clear = angle < wide && (d < NIGHT || !this.crew.dark) && (paths.sight.clear([body.x, EYE, body.z], [at.x, 1.55, at.z]) || paths.sight.clear([body.x, EYE, body.z], [at.x, 1, at.z]));
       if (clear) {
         this.met = now;
         this.seen.set(p.id, { x: at.x, z: at.z, at: now, since: known?.clear ? known.since : now, clear });
@@ -274,6 +276,14 @@ export class Bot {
     const foe = this.seen.get(this.foe);
     if (foe && Math.hypot(foe.x - body.x, foe.z - body.z) > 0.7) return { x: foe.x, z: foe.z };
     if (foe) this.seen.delete(this.foe);
+    // Something useful lies about: the closer and the more needed, the likelier.
+    let near = Infinity;
+    let prize: Spot | null = null;
+    for (const p of this.crew.lying(me, s)) {
+      const d = Math.hypot(p.x - body.x, p.z - body.z) * (p.kind === 'health' ? (me.health > me.full * 0.6 ? 9 : 0.5) : p.kind === 'gold' ? 0.5 : 1);
+      if (d < near && random() < SKILL[this.crew.level].wits + 0.25) [near, prize] = [d, p];
+    }
+    if (prize && near < 14) return { x: prize.x, z: prize.z };
     // Nobody for a long time: a feeling of where the noise might be, so that a round never falls asleep.
     if (now - this.met > SKILL[this.crew.level].hint) {
       this.met = now;
@@ -293,6 +303,7 @@ export class Bot {
     const { random } = crew;
     const skill = SKILL[crew.level];
     const fighting = crew.running && !this.crew.isOut(me);
+    body.pace = me.boost === 'fast' && crew.lasts(me.boostIn) ? 1.4 : 1;
     if (s.phase === 'live' && !fighting) {
       body.move(dt, 0, 0);
       if (this.crew.isOut(me)) this.forget();
@@ -473,6 +484,8 @@ export class Crew {
   others: (id: string) => Place | null = () => null;
   onState: (s: RoomState) => void = () => {};
   running = false;
+  /** The lights are out. */
+  dark = false;
   private paths: Paths | null = null;
   private old = new Map<string, Bot>();
   private s: RoomState | null = null;
@@ -579,8 +592,17 @@ export class Crew {
   foes(s: RoomState, a: Player, b: Player) {
     return s.mode !== 'hunt' || (a.role === 'hunter') !== (b.role === 'hunter');
   }
+  /** The powers someone could pick up now. */
+  lying(me: Player, s: RoomState) {
+    const since = this.now() - this.heardAt;
+    if (s.mode === 'hunt' && me.role === 'titan') return [];
+    return (s.powers ?? []).filter((p): p is Power & Spot => p.x !== null && (p.kind !== 'health' || me.health < me.full) && p.opensIn <= since && (p.closesIn === null || p.closesIn > since));
+  }
   isOut(p: Player) {
     return p.outIn > 0 ? this.now() - this.heardAt < p.outIn : !p.health;
+  }
+  lasts(ms: number) {
+    return this.now() - this.heardAt < ms;
   }
   isSafe(p: Player) {
     return this.now() - this.heardAt < p.safeIn;
@@ -609,6 +631,7 @@ export class Crew {
     }
     const since = now - this.heardAt;
     this.running = s.phase === 'live' && since >= (s.startsIn ?? 0) && since < (s.endsIn ?? 0);
+    this.dark = (s.powers ?? []).some((p) => p.kind === 'dark' && p.opensIn <= since && p.closesIn! > since);
     for (const p of s.players) {
       const at = this.where(p.id);
       if (!at) continue;

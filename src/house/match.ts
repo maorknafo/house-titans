@@ -2,8 +2,8 @@ import { announce, hush, type Line, Story } from '../announcer';
 import { banner } from '../banner';
 import { buzz } from '../device';
 import { accuracy, type Clocks, clocks, outcome, tally, titleOf } from '../hud';
-import { t } from '../i18n';
-import { type HitEvent, isBot, type NetError, type Player, type Room, type RoomState } from '../net';
+import { type Key, t } from '../i18n';
+import { type Boost, type HitEvent, isBot, type NetError, type Player, type Room, type RoomState } from '../net';
 import { prefs } from '../prefs';
 import { record, rivalOf } from '../rivals';
 import { sfx } from '../sound';
@@ -12,6 +12,8 @@ import { best, DAILY_BOTS, type Daily, dateText, keep, link as dailyLink, points
 import type { Crew, Level } from './bots';
 import { allied, Arena, roleIn, weaponIn } from './arena';
 import { Link } from './link';
+import { type Lying, sign, TINT } from './powers';
+import { RUSH_MS } from './rules';
 import { COLORS } from './people';
 import type { Walk } from './walk';
 
@@ -47,6 +49,12 @@ export class Match {
   daily: Daily | null = null;
   target: Target | null = null;
   private record = false;
+  /** What lies in the house, by the clock of this phone. */
+  private lying: (Lying & { open: number; close: number })[] = [];
+  private boosts: Record<string, { kind: Boost; until: number }> = {};
+  private news = '';
+  private dark = false;
+  private rush = false;
   /** The last blow was watched to its end. */
   onWatched: () => void = () => {};
   private s: RoomState | null = null;
@@ -202,6 +210,7 @@ export class Match {
     this.s = s;
     if (!before && !this.room.server.solo) void this.regain(s);
     this.crew?.state(s);
+    this.powers(before, s);
     // The last look at a round is its result. A new house may already be on the way.
     if (s.phase === 'over') this.ended = s;
     const early = !!this.clock && this.clock.end - performance.now() > 400;
@@ -231,6 +240,84 @@ export class Match {
       $('endShare').textContent = t('copied');
       window.setTimeout(() => ($('endShare').textContent = t('dailyShare')), 1800);
     } catch { /* the player closed the share sheet */ }
+  }
+
+  private powers(before: RoomState | null, s: RoomState) {
+    const now = performance.now();
+    const was = this.lying;
+    this.lying = (s.phase === 'live' ? s.powers ?? [] : []).map((p) => ({ n: p.n, kind: p.kind, x: p.x ?? 0, z: p.z ?? 0, open: now + p.opensIn, close: p.closesIn === null ? Infinity : now + p.closesIn }));
+    this.boosts = Object.fromEntries(s.players.filter((p) => p.boost).map((p) => [p.id, { kind: p.boost!, until: now + p.boostIn }]));
+    const me = this.me;
+    const old = before?.players.find((p) => p.id === this.room.me);
+    if (this.phase !== 'live' || !me || !old || before!.round !== s.round) return;
+    // Mine, if it was within reach and did something.
+    const took = was.find((w) => w.open <= now && !this.lying.some((l) => l.n === w.n && l.open <= now + 200)
+      && (w.kind === 'health' ? me.health > old.health && !old.outIn : me.boost === w.kind && me.boostIn > Math.max(old.boostIn, 7000)));
+    if (!took || took.kind === 'dark') return;
+    sfx.power(took.kind);
+    buzz([30, 30, 70]);
+    this.note(t(`got_${took.kind}`), true, 1500);
+    const flash = $('houseRed');
+    flash.animate([{ opacity: 0.35, filter: 'hue-rotate(140deg)' }, { opacity: 0, filter: 'hue-rotate(140deg)' }], { duration: 420 });
+  }
+
+  /** Powers and events run by the clock, between two messages of the server. */
+  private happenings(now: number) {
+    const live = this.phase === 'live' && !this.watching;
+    const open = live ? this.lying.filter((p) => p.open <= now && p.close > now) : [];
+    this.arena?.powers.set(open.filter((p) => p.kind !== 'dark'), now);
+    const cut = open.find((p) => p.kind === 'dark');
+    const gold = open.find((p) => p.kind === 'gold');
+    const { walk, clock } = this;
+    if (!!cut !== this.dark) {
+      this.dark = !!cut;
+      $('house').classList.toggle('dark', this.dark);
+      if (cut) {
+        sfx.blackout();
+        announce('power', 300);
+      } else if (live) sfx.back();
+    }
+    if (walk?.world) {
+      // The lamps stutter, then go out; and come back at once.
+      const age = cut ? now - cut.open : 0;
+      const want = !cut ? 1 : age < 700 && !prefs.lessFlash ? (Math.sin(age / 23) * Math.sin(age / 61) > 0.1 ? 0.8 : 0.24) : 0.3;
+      if (walk.world.dim !== want) walk.world.darken(want);
+    }
+    const rush = live && !!clock && clock.end - now < RUSH_MS && clock.end > now;
+    if (rush && !this.rush) {
+      this.big(t(this.hunting ? 'rushHunt' : 'rush'));
+      sfx.giant();
+      announce(this.hunting ? 'rushHunt' : 'rush', 200);
+    }
+    this.rush = rush;
+    $('house').classList.toggle('rush', rush);
+    const room = gold && walk?.world ? walk.world.layout.rooms[walk.world.roomAt(gold.x, gold.z)]?.name.replace(/_.*/, '') : '';
+    const news = gold ? t('goldIn', room ? t(room as Key) : '') : cut ? t('darkNow') : rush ? '×2' : '';
+    if (news !== this.news) {
+      this.news = news;
+      $('houseNews').textContent = news;
+      $('houseNews').className = gold ? 'gold' : '';
+      if (gold) {
+        sfx.station();
+        announce('gold', 200);
+        buzz([40, 60, 40]);
+      }
+    }
+    const mine = live && !this.out ? this.boosts[this.room.me] : undefined;
+    const on = !!mine && mine.until > now;
+    if (walk?.body) walk.body.pace = on && mine.kind === 'fast' ? 1.4 : 1;
+    const chip = $('houseBoost');
+    if (chip.hidden === on) chip.hidden = !on;
+    if (on) {
+      chip.style.setProperty('--b', `#${TINT[mine.kind].toString(16).padStart(6, '0')}`);
+      chip.querySelector('path')!.setAttribute('d', sign(mine.kind));
+      chip.querySelector('span')!.textContent = t(`boost_${mine.kind}`);
+      chip.querySelector('i')!.style.transform = `scaleX(${Math.min(1, (mine.until - now) / 10000)})`;
+    }
+  }
+  private aura(id: string, now: number) {
+    const b = this.boosts[id];
+    return b && b.until > now ? TINT[b.kind] : undefined;
   }
 
   /** The weapon in hand follows the choice and the role, and the others are told. */
@@ -334,6 +421,9 @@ export class Match {
   leave() {
     this.crew?.leave();
     this.crew = null;
+    this.lying = [];
+    this.boosts = {};
+    this.happenings(0);
     this.daily = this.target = null;
     this.link?.close();
     this.link = null;
@@ -421,7 +511,8 @@ export class Match {
         this.render();
       }
     }
-    for (const p of s.players) this.arena?.mood(p.id, this.phase === 'live' && (now < clock.out[p.id] || (this.watching && p.role === 'titan' && !p.health)), this.phase === 'live' && now < clock.safe[p.id]);
+    for (const p of s.players) this.arena?.mood(p.id, this.phase === 'live' && (now < clock.out[p.id] || (this.watching && p.role === 'titan' && !p.health)), this.phase === 'live' && now < clock.safe[p.id], this.phase === 'live' ? this.aura(p.id, now) : undefined);
+    this.happenings(now);
     if (walk) {
       walk.frozen = this.phase === 'count' || this.phase === 'over' || out || this.watching;
       walk.down = out || (this.watching && this.me?.role === 'titan' && !this.me.health);
@@ -465,12 +556,12 @@ export class Match {
     e.animate([{ opacity: 0, transform: 'scale(1.6)' }, { opacity: 1, transform: 'none', offset: 0.18 }, { opacity: 1, offset: 0.7 }, { opacity: 0 }], { duration: 950, easing: 'ease-out', fill: 'forwards' });
   }
 
-  private note(text: string, good = false) {
+  private note(text: string, good = false, ms = 850) {
     const e = $('houseNote');
     e.textContent = text;
     e.className = good ? 'good' : '';
     clearTimeout(this.noteTimer);
-    this.noteTimer = window.setTimeout(() => (e.textContent = ''), 850);
+    this.noteTimer = window.setTimeout(() => (e.textContent = ''), ms);
   }
 
   private async shoot() {

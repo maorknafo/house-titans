@@ -23,7 +23,13 @@ export interface Player {
   grounded: boolean;
   /** Milliseconds until this player returns, and until protection ends. */
   outIn: number; safeIn: number;
+  /** A power picked up in the house of characters, and how long it still works. */
+  boost: Boost | null; boostIn: number;
 }
+export type Boost = 'double' | 'shield' | 'fast' | 'gold';
+export type PowerKind = Boost | 'health' | 'dark';
+/** Something lying in the house, or a power cut (`dark`, without a place). `closesIn` null: it waits. */
+export interface Power { n: number; kind: PowerKind; x: number | null; z: number | null; opensIn: number; closesIn: number | null }
 export type Prize = 'health' | 'charge';
 export interface Beacon { station: number; prize: Prize; by: string | null; opensIn: number; closesIn: number }
 export interface GameEvent { kind: 'blackout' | 'lava'; startsIn: number; endsIn: number }
@@ -39,6 +45,7 @@ export interface RoomState {
   round: number;
   /** The room each station hangs in; station numbers start at 1. */
   stations: RoomName[]; beacons: Beacon[]; event: GameEvent | null;
+  powers: Power[];
   winner: string | null; side: 'titan' | 'hunters' | null; players: Player[];
 }
 export interface ScanResult { ok: boolean; prize?: Prize | 'ground'; reason?: string; state?: RoomState }
@@ -47,6 +54,8 @@ export interface ShotResult { ok: boolean; hit?: boolean; out?: boolean; reason?
 /** What the server tells a walking phone about itself and the others. Places are [x, z, yaw, pitch]. */
 export interface WalkReply {
   jump: number; back: boolean; at: [number, number, number]; mail: { from: string; note: unknown }[] | null;
+  /** Something was picked up on this step. */
+  state?: RoomState | null;
   others: { id: string; at: [number, number, number, number]; age: number; jump: number; shots: number; shot: [number, number, number] | null }[];
 }
 interface Seat { player: string; secret: string; topic: string }

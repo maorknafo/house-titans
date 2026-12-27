@@ -9,6 +9,7 @@ import type { Link, Place } from './link';
 import { Marks } from './marks';
 import { COLORS, PEOPLE, Person } from './people';
 import { Shadow } from './shadow';
+import { Powers } from './powers';
 import { figure, meets, Sight } from './sight';
 import type { Walk } from './walk';
 
@@ -35,7 +36,7 @@ export const weaponIn = (s: RoomState, p: Player): WeaponId => (roleIn(s, p) ===
 /** Hunters against the Titan and those who joined it; otherwise everyone for themselves. */
 export const allied = (s: RoomState, a: Player, b: Player) => roleIn(s, a) !== 'duelist' && (a.role === 'hunter') === (b.role === 'hunter');
 
-interface Guest { person: Person; shadow: Shadow | null; tag: Tag; seat: number; ready: boolean; out: boolean; safe: boolean; at: Place | null; weapon: WeaponId; wear: Wear; ally: boolean }
+interface Guest { person: Person; shadow: Shadow | null; tag: Tag; seat: number; ready: boolean; out: boolean; safe: boolean; at: Place | null; weapon: WeaponId; wear: Wear; ally: boolean ; aura?: number }
 export interface Shot { target: string | null; x: number; z: number; dir: number[]; end: number[]; seen: number[] | null }
 
 /** Name and health above a friend. */
@@ -109,6 +110,7 @@ export class Arena {
   private readonly sparkV = new Float32Array(MAX_SPARKS * 3);
   private spark = 0;
   private readonly marks: Marks;
+  readonly powers: Powers;
   private readonly ray = new THREE.Raycaster();
   private frames = 0;
   private closed = false;
@@ -138,6 +140,8 @@ export class Arena {
     this.sparks.frustumCulled = false;
     walk.world.scene.add(this.sparks);
     this.marks = new Marks(walk.world.scene);
+    this.powers = new Powers(walk.world, this.dot);
+    this.powers.onTaken = (x, z) => this.near(new THREE.Vector3(x, 1, z), 0.5, () => sfx.taken());
   }
 
   get everyoneHere() {
@@ -207,7 +211,7 @@ export class Arena {
   }
 
   /** Out players lie where they fell until the clock brings them back somewhere else. */
-  mood(id: string, out: boolean, safe: boolean) {
+  mood(id: string, out: boolean, safe: boolean, aura?: number) {
     const g = this.guests.get(id);
     if (!g) return;
     if (g.out && !out) {
@@ -215,7 +219,7 @@ export class Arena {
       g.person.jump();
       this.outfit(g);
     }
-    [g.out, g.safe] = [out, safe];
+    [g.out, g.safe, g.aura] = [out, safe, aura];
   }
 
   /** Where a sound comes from: how loud, and from which side. Walls make it duller. */
@@ -388,7 +392,7 @@ export class Arena {
       g.tag.sprite.visible = !!g.at && (root.visible || g.ally) && !g.out;
       if (!g.at) continue;
       // Also out of sight: their steps are heard.
-      g.person.update(dt, now, { ...g.at, out: g.out, safe: g.safe });
+      g.person.update(dt, now, { ...g.at, out: g.out, safe: g.safe, aura: g.aura });
       if (g.shadow) {
         g.shadow.mesh.visible = root.visible;
         // Far away or in a crowd every second frame is enough.
@@ -401,6 +405,7 @@ export class Arena {
     }
     this.frames++;
     this.marks.frame(dt);
+    this.powers.frame(now, this.eye);
     for (const b of this.beams) {
       b.age += dt;
       const { life, run, part } = SHOTS[b.kind];
@@ -444,6 +449,7 @@ export class Arena {
   dispose() {
     this.closed = true;
     this.marks.dispose();
+    this.powers.dispose();
     for (const g of this.guests.values()) {
       g.person.dispose();
       g.shadow?.dispose();

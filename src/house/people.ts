@@ -35,7 +35,7 @@ const facing = (out: THREE.Quaternion, ahead: THREE.Vector3, up: THREE.Vector3) 
 };
 
 /** What moves a person: the place comes from the network, everything else is worked out here. */
-export interface Stance { x: number; z: number; yaw: number; pitch: number; out: boolean; safe: boolean }
+export interface Stance { x: number; z: number; yaw: number; pitch: number; out: boolean; safe: boolean; /** The colour of a power at work. */ aura?: number }
 
 /** A friend in the house, with their weapon in their hands. */
 export class Person {
@@ -58,6 +58,7 @@ export class Person {
   private readonly flash = { value: 0 };
   private readonly flashAt = { value: new THREE.Vector3() };
   private readonly glow = { value: 0 };
+  private readonly tint = { value: new THREE.Color(0.05, 0.75, 1) };
   private readonly room = { envB: { value: null as THREE.Texture | null }, mixB: { value: 1 }, flipA: { value: new THREE.Vector3(1, 1, 1) }, flipB: { value: new THREE.Vector3(1, 1, 1) } };
   private readonly mats: THREE.MeshStandardMaterial[] = [];
   private inRoom = -1;
@@ -153,7 +154,7 @@ export class Person {
       this.solid.push(o);
       jobs.push(texture(part, 'color').then((t) => (m.map = t)));
       if (!hair && !lite) jobs.push(texture(part, 'normal').then((t) => (m.normalMap = t)));
-      this.world.dress(m, { ...this.room, glow: this.glow, flash: this.flash, flashAt: this.flashAt });
+      this.world.dress(m, { ...this.room, glow: this.glow, tint: this.tint, flash: this.flash, flashAt: this.flashAt });
       o.material = m;
       // Its box is that of the pose it was made in.
       o.frustumCulled = false;
@@ -182,7 +183,7 @@ export class Person {
       trash.push(o.geometry);
       if (!(o.material instanceof THREE.MeshStandardMaterial)) return;
       const m = o.material.clone();
-      this.world.dress(m, { ...this.room, glow: { value: 0 }, flash: this.flash, flashAt: this.flashAt });
+      this.world.dress(m, { ...this.room, glow: { value: 0 }, tint: this.tint, flash: this.flash, flashAt: this.flashAt });
       m.envMap = this.world.envs[Math.max(0, this.inRoom)];
       o.material = m;
       this.mats.push(m);
@@ -468,7 +469,9 @@ export class Person {
     this.flash.value *= Math.exp(-dt * 15);
     this.since += dt * 1000;
     this.gun.pose({ now, dt, charge: clamp(this.since / 500), heat: 0, hot: false, since: this.since });
-    this.glow.value += ((s.safe && !s.out ? 0.42 + Math.sin(now / 90) * 0.25 : 0) - this.glow.value) * (1 - Math.exp(-dt * 12));
+    if (s.safe) this.tint.value.setRGB(0.05, 0.75, 1);
+    else if (s.aura) this.tint.value.set(s.aura);
+    this.glow.value += (((s.safe || s.aura) && !s.out ? 0.42 + Math.sin(now / (s.safe ? 90 : 160)) * 0.25 : 0) - this.glow.value) * (1 - Math.exp(-dt * 12));
     this.shade.scale.set(1 + over * (0.5 + Math.abs(this.fallTo.x) * 0.6), 1, 1 + over * 1.1 * Math.abs(this.fallTo.y));
     // The person's own left is minus x here, and ahead is minus z.
     this.shade.position.x = -this.fallTo.x * over * 0.5;

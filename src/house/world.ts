@@ -76,6 +76,7 @@ uniform vec3 flashAt;
 uniform float flash;
 uniform samplerCube envB;
 uniform float mixB, glow;
+uniform vec3 tint;
 uniform vec3 flipA, flipB;
 #ifdef USE_ENVMAP
 vec3 toPicture(vec3 d) { return vec3(-d.z, d.y, d.x); }
@@ -146,6 +147,9 @@ export class World {
   /** How many of the rooms are being drawn. */
   seen = 0;
   readonly exposure = { value: 1 };
+  private bright = 1;
+  /** 1: as usual. Less during a power cut. */
+  dim = 1;
   private files!: Files;
   private readonly shown: Shown[] = [];
   private readonly tone = { value: null as THREE.Data3DTexture | null };
@@ -162,7 +166,7 @@ export class World {
     const files: Files = (this.files = await (await get('house.json')).json());
     const layout = (this.layout = design(no, files));
     const hour = files.times[layout.time];
-    this.exposure.value = hour.exposure;
+    this.exposure.value = this.bright = hour.exposure;
     const names = layout.rooms.map((r) => r.name);
     const mats = new Set(names.flatMap((n) => files.rooms[n].parts.map((p) => p.mat)));
     const color = new Set([...mats].flatMap((m) => [files.mats[m].map, files.mats[m].shine]));
@@ -368,7 +372,7 @@ export class World {
   }
 
   /** Lights something that moves through the house: a person or what they hold. The material's envMap is the room they are in. */
-  dress(m: THREE.MeshStandardMaterial, own: Record<'envB' | 'mixB' | 'flipA' | 'flipB' | 'glow' | 'flash' | 'flashAt', { value: unknown }>) {
+  dress(m: THREE.MeshStandardMaterial, own: Record<'envB' | 'mixB' | 'flipA' | 'flipB' | 'glow' | 'tint' | 'flash' | 'flashAt', { value: unknown }>) {
     m.envMap = this.envs[0];
     m.onBeforeCompile = (s) => {
       Object.assign(s.uniforms, own);
@@ -384,7 +388,7 @@ export class World {
             float lit = max(0., dot(transformNormalByInverseViewMatrix(normal, viewMatrix), way / sqrt(near)) * .75 + .25);
             outgoingLight += diffuseColor.rgb * vec3(1., .66, .36) * flash * lit / (near * 2.2 + .12);
           }
-          outgoingLight += vec3(.05, .75, 1.) * glow * (rim * 1.6 + .08);\n#include <opaque_fragment>`);
+          outgoingLight += tint * glow * (rim * 1.6 + .08);\n#include <opaque_fragment>`);
       this.develop(s);
     };
     m.customProgramCacheKey = () => 'moving';
@@ -405,6 +409,10 @@ export class World {
   }
 
   /** Whether the room at this place is being drawn. */
+  darken(dim: number) {
+    this.dim = dim;
+    this.exposure.value = this.bright * dim;
+  }
   shows(x: number, z: number) {
     const r = this.roomAt(x, z);
     return r < 0 || this.shown[r].group.visible;

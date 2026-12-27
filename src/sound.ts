@@ -385,6 +385,17 @@ export const sfx = {
     osc('square', 1240, 1230, 0.05, { gain: 0.045 });
   },
   /** Back in the fight. */
+  /** A power, by what it does. */
+  power(kind: string) {
+    if (kind === 'gold') return this.claim();
+    const base = { health: 392, double: 220, shield: 294, fast: 494 }[kind] ?? 392;
+    [1, 1.26, 1.5, 2].forEach((k, i) => osc(kind === 'double' ? 'sawtooth' : 'triangle', base * k, base * k * (kind === 'fast' ? 1.12 : 1), 0.2, { gain: kind === 'double' ? 0.08 : 0.16, at: i * 0.05, echo: 0.4 }));
+    noise('bandpass', 700, 3800, 0.28, { gain: 0.12, echo: 0.3 });
+  },
+  /** Somebody else took one. */
+  taken() {
+    osc('triangle', 660, 990, 0.16, { gain: 0.1, echo: 0.3 });
+  },
   back() {
     osc('sine', 180, 720, 0.4, { gain: 0.3, echo: 0.4 });
     noise('bandpass', 600, 3600, 0.35, { gain: 0.16, echo: 0.4 });

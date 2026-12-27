@@ -22,6 +22,8 @@ const ok=(v,n)=>{console.log(v?'PASS':'FAIL',n);if(!v)process.exitCode=1};
  await both(async p=>{await p.waitForFunction(()=>!document.getElementById('partyReady').disabled);await p.tap('#partyReady')});
  await both(p=>wait(p,()=>document.getElementById('house').dataset.phase==='count'));ok(await A.evaluate(()=>window.__walk.frozen),'nobody moves during the countdown');
  await both(p=>wait(p,()=>document.getElementById('house').dataset.phase==='live'));ok(await A.isVisible('#houseFire')&&await A.isVisible('#houseLife'),'the fight begins');
+ // Nothing lies about here: tests/powers.cjs has that.
+ await db.query(`update game.rooms set powers='[]' where code=$1`,[code]);
  if(part!=='end'){
  // Places are chosen by the wall computation of the game itself.
  const place=async(same,d0,d1)=>{const [q,r]=await A.evaluate(([same,d0,d1])=>{const w=window.__walk,l=w.world.layout,s=w.arena.sight;for(;;){const R=()=>{const a=l.rooms[Math.random()*l.rooms.length|0].area;return[a[0]+Math.random()*(a[1]-a[0]),a[2]+Math.random()*(a[3]-a[2])]};const q=R(),r=R(),d=Math.hypot(q[0]-r[0],q[1]-r[1]);if(d<d0||d>d1||!w.body.fits(...q)||!w.body.fits(...r))continue;const c=[1.2,.9,1.5].map(y=>s.clear([q[0],1.6,q[1]],[r[0],y,r[1]]));if(same?c.every(Boolean):!c.some(Boolean))return[q,r]}},[same,d0,d1]);

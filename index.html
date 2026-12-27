@@ -136,17 +136,18 @@
 
 <p id="caption"></p>
 <main id="house" class="screen" hidden>
+  <div id="houseDark" aria-hidden="true"></div>
   <button id="houseExit" class="shut" data-label="houseExit"></button>
   <p id="houseStats" dir="ltr"></p>
   <div id="houseBar"><button id="houseNext" data-t="houseNext"></button><button id="houseShare"></button></div>
   <svg id="houseAim" viewBox="-40 -40 80 80" aria-hidden="true"><path d="M0-22V-9M0 22V9M-22 0H-9M22 0H9"/><circle r="2.4"/></svg>
   <div id="houseRed" aria-hidden="true"></div>
   <svg id="houseHurt" viewBox="-100 -100 200 200" aria-hidden="true"><path d="M-46-78A90 90 0 0 1 46-78L36-62A72 72 0 0 0-36-62Z"/></svg>
-  <div id="houseTop"><p id="houseClock" dir="ltr">3:00</p><div id="houseTitan"><p><span id="houseTitanName"></span><b id="houseTitanHealth"></b></p><span><i id="houseTitanIn"></i></span></div><p id="housePoints"><b>0</b> <span></span></p><ol id="houseScore"></ol></div>
+  <div id="houseTop"><p id="houseClock" dir="ltr">3:00</p><p id="houseNews"></p><div id="houseTitan"><p><span id="houseTitanName"></span><b id="houseTitanHealth"></b></p><span><i id="houseTitanIn"></i></span></div><p id="housePoints"><b>0</b> <span></span></p><ol id="houseScore"></ol></div>
   <ol id="houseFeed" aria-live="polite"></ol>
   <p id="houseNote" role="status"></p>
   <p id="houseBig" aria-live="assertive"></p>
-  <div id="houseLife"><p id="houseSafe"></p><b id="houseHealth">100</b><span><i id="houseBarIn"></i></span></div>
+  <div id="houseLife"><p id="houseBoost" hidden><svg viewBox="0 0 100 100" aria-hidden="true"><path/></svg><span></span><i></i></p><p id="houseSafe"></p><b id="houseHealth">100</b><span><i id="houseBarIn"></i></span></div>
   <div id="houseFire" role="button" data-label="fire"><svg viewBox="0 0 60 60" aria-hidden="true"><circle cx="30" cy="30" r="13"/><path d="M30 4V17M30 43V56M4 30H17M43 30H56"/><circle id="houseLoadRing" cx="30" cy="30" r="28" pathLength="100"/></svg></div>
   <section id="houseRole"><h2 id="houseRoleTitle"></h2><p id="houseRoleText"></p></section>
   <section id="houseOut" aria-live="assertive"><h2 id="houseOutTitle"></h2><p data-t="houseOutText"></p><b id="houseOutLeft"></b></section>

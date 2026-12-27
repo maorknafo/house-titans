@@ -1,6 +1,6 @@
 import houseSql from '../../supabase/house.sql?raw';
 import rulesSql from '../../supabase/rules.sql?raw';
-import type { HitEvent, Player, Role, RoomState, Server } from '../net';
+import type { Boost, HitEvent, Player, PowerKind, Role, RoomState, Server } from '../net';
 import type { OwnWeapon } from '../weapons/rig';
 import { Body } from './body';
 import { design, HOUSES, type Layout, type Rules } from './layout';
@@ -11,6 +11,7 @@ const numbers = (sql: string) => JSON.parse(/'(\{[\s\S]*\})'::jsonb/.exec(sql)![
 interface Part { health: number; damage: number; cooldownMs: number }
 interface Balance {
   maxPlayers: number; huntFrom: number;
+  powers: { count: number; firstMs: number; againMs: number; heal: number; boostMs: number; near: number; goldMs: number; darkMs: number; rushMs: number };
   arms: Record<OwnWeapon, { damage: number; cooldownMs: number }> & { minionPace: number };
   duel: { roundMs: number; countdownMs: number; outMs: number; safeMs: number; duelist: Part };
   hunt: { roundMs: number; countdownMs: number; outMs: number; safeMs: number; titanHealth: Record<string, number>; titan: Part; hunter: Part; minion: Part };
@@ -37,7 +38,10 @@ interface Seat {
   role: Role; weapon: OwnWeapon; lastShot: number; out: number; safe: number;
   x: number; z: number; yaw: number; pitch: number; at: number; jump: number; n: number; shot: number[] | null;
   trail: { x: number; z: number; at: number }[];
+  boost: Boost | null; boostUntil: number;
 }
+interface Power { n: number; kind: PowerKind; x: number | null; z: number | null; at: number; until: number | null }
+const KINDS: PowerKind[] = ['health', 'double', 'shield', 'fast'];
 interface Args {
   p_player?: string; p_secret?: string; p_name?: string; p_tag?: string | null; p_house?: number; p_ready?: boolean; p_free?: boolean; p_weapon?: OwnWeapon;
   p_n?: number; p_jump?: number; p_x?: number; p_z?: number; p_yaw?: number; p_pitch?: number;
@@ -47,7 +51,7 @@ type Hear = Parameters<Server['listen']>[1];
 
 /**
  * One room on this phone, without a server: rounds against the computer. It answers the same calls as the database
- * and decides the same way (supabase/migrations/007 to 009); tests/bots.mjs compares the two.
+ * and decides the same way (supabase/migrations/007 to 010); tests/referee.mjs compares the two.
  */
 export class Referee implements Server {
   readonly solo = true;
@@ -64,6 +68,7 @@ export class Referee implements Server {
   private lastTitan = '';
   private body!: Body;
   private sight!: Sight;
+  private powers: Power[] = [];
   private spots: { room: number; x: number; z: number; yaw: number }[] = [];
 
   constructor(private readonly now: () => number = () => performance.now(), private random: () => number = Math.random,
@@ -136,7 +141,7 @@ export class Referee implements Server {
     const seat: Seat = {
       id: crypto.randomUUID(), secret: crypto.randomUUID(), slot, tag: p_tag, name: p_name, title: null, ready: false, hits: 0, elims: 0, shots: 0,
       health, full: health, damage, pace: cooldownMs, role: 'duelist', weapon: 'pulse', lastShot: -1e9, out: 0, safe: 0,
-      x: 0, z: 0, yaw: 0, pitch: 0, at: -1, jump: 0, n: 0, shot: null, trail: [],
+      x: 0, z: 0, yaw: 0, pitch: 0, at: -1, jump: 0, n: 0, shot: null, trail: [], boost: null, boostUntil: 0,
     };
     this.seats.push(seat);
     this.seats.sort((p, q) => p.slot - q.slot);
@@ -184,7 +189,7 @@ export class Referee implements Server {
       if (titan) this.lastTitan = titan.id;
       for (const s of this.seats) {
         this.cast(s, !titan ? 'duelist' : s === titan ? 'titan' : 'hunter', this.seats.length);
-        Object.assign(s, { ready: false, hits: 0, elims: 0, shots: 0, lastShot: -1e9, out: 0, safe: 0, title: null });
+        Object.assign(s, { ready: false, hits: 0, elims: 0, shots: 0, lastShot: -1e9, out: 0, safe: 0, title: null, boostUntil: 0 });
       }
       this.side = null;
       this.settled = false;
@@ -194,6 +199,7 @@ export class Referee implements Server {
       if (this.fixed) this.random = dice(this.fixed.seed);
       this.build(design(this.house, PLAN));
       this.scatter();
+      this.layPowers();
     }
     const s = this.state();
     this.tell('state', s);
@@ -229,8 +235,56 @@ export class Referee implements Server {
     this.mix(this.seats).forEach((s, i) => this.put(s, order[i]));
   }
 
+  /** Somewhere to lie: away from people and from other powers, as far as there is room. */
+  private place(powers: Power[]) {
+    const bad = (s: { x: number; z: number }) => (powers.some((w) => w.x !== null && Math.abs(w.x - s.x) + Math.abs(w.z! - s.z) < 0.5) ? 2 : 0)
+      + (this.seats.some((p) => p.at >= 0 && Math.hypot(p.x - s.x, p.z - s.z) < 1.5) ? 1 : 0);
+    const { x, z } = this.mix(this.spots).sort((a, b) => bad(a) - bad(b))[0];
+    return { x, z };
+  }
+  private kind(powers: Power[]) {
+    const free = KINDS.filter((k) => !powers.some((w) => w.kind === k));
+    return this.pick(free.length ? free : KINDS);
+  }
+
+  private layPowers() {
+    const { count, firstMs, goldMs, darkMs } = RULES.powers;
+    const long = this.end - this.start!;
+    this.powers = [];
+    for (let n = 1; n <= count; n++) this.powers.push({ n, kind: this.kind(this.powers), ...this.place(this.powers), at: firstMs, until: null });
+    // Two events, in either order.
+    const gold = this.random() < 0.5 ? 3 : 6;
+    const [at, dark] = [gold, 9 - gold].map((v) => Math.trunc((long * v) / 10));
+    this.powers.push({ n: 10, kind: 'gold', ...this.place(this.powers), at, until: at + goldMs }, { n: 11, kind: 'dark', x: null, z: null, at: dark, until: dark + darkMs });
+  }
+
+  /** The power within reach goes to whoever walks there. */
+  private take(v: Seat) {
+    const { near, heal, boostMs, againMs } = RULES.powers;
+    const t = this.now() - this.start!;
+    if (this.mode === 'hunt' && v.role === 'titan') return null;
+    const w = this.powers.find((p) => p.x !== null && Math.hypot(p.x - v.x, p.z! - v.z) < near && p.at <= t && (p.until === null || p.until > t));
+    // Medicine is left for someone who needs it.
+    if (!w || (w.kind === 'health' && v.health >= v.full)) return null;
+    if (w.kind === 'health') v.health = Math.min(v.full, v.health + heal);
+    else {
+      if (w.kind === 'gold') v.health = v.full;
+      [v.boost, v.boostUntil] = [w.kind as Boost, this.now() + boostMs];
+    }
+    const before = this.powers;
+    this.powers = before.filter((p) => p !== w);
+    if (w.kind !== 'gold') this.powers.push({ n: w.n, kind: this.kind(before), ...this.place(before), at: t + againMs, until: null });
+    const s = this.state();
+    this.tell('state', s);
+    return s;
+  }
+
+  private has(s: Seat, ...kinds: Boost[]) {
+    return s.boostUntil > this.now() && kinds.includes(s.boost!);
+  }
+
   private reach(s: Seat) {
-    return 0.9 + (3.4 * Math.max(0, this.now() - s.at)) / 1000;
+    return 0.9 + ((s.boost === 'fast' && s.boostUntil > this.now() - 1000 ? 4.9 : 3.4) * Math.max(0, this.now() - s.at)) / 1000;
   }
 
   private move(v: Seat, a: Args) {
@@ -238,6 +292,7 @@ export class Referee implements Server {
     const [x, z] = [a.p_x!, a.p_z!];
     if (![x, z, a.p_yaw, a.p_pitch].every(Number.isFinite)) throw new No('bad');
     let back = false;
+    let state: RoomState | null = null;
     if (v.at < 0) Object.assign(v, { x, z, yaw: a.p_yaw, at: now });
     const running = this.live && this.start! <= now;
     if (a.p_jump === v.jump && a.p_n! > v.n && (running || !this.live) && v.out <= now) {
@@ -248,10 +303,11 @@ export class Referee implements Server {
       } else {
         v.trail = [{ x, z, at: now }, ...v.trail].slice(0, 9);
         Object.assign(v, { x, z, yaw: a.p_yaw, pitch: a.p_pitch, at: now });
+        if (running) state = this.take(v);
       }
     }
     return {
-      jump: v.jump, back, at: [v.x, v.z, v.yaw], mail: null,
+      jump: v.jump, back, at: [v.x, v.z, v.yaw], mail: null, state,
       others: this.seats.filter((s) => s !== v && s.at >= 0).map((s) => ({ id: s.id, at: [s.x, s.z, s.yaw, s.pitch], age: now - s.at, jump: s.jump, shots: s.shots, shot: s.shot })),
     };
   }
@@ -284,7 +340,7 @@ export class Referee implements Server {
       const q = way[i + 1];
       for (let k = 0; k <= 4; k++) places.push(q ? { x: p.x + ((q.x - p.x) * k) / 4, z: p.z + ((q.z - p.z) * k) / 4 } : p);
     });
-    if (seen && Math.hypot(seen[0] - t.x, seen[1] - t.z) < 0.35 + 3 * Math.min(0.8, (now - t.at) / 1000) && this.body.stands(seen[0], seen[1])) places.push({ x: seen[0], z: seen[1] });
+    if (seen && Math.hypot(seen[0] - t.x, seen[1] - t.z) < 0.35 + (t.boost === 'fast' && t.boostUntil > now - 1000 ? 4.3 : 3) * Math.min(0.8, (now - t.at) / 1000) && this.body.stands(seen[0], seen[1])) places.push({ x: seen[0], z: seen[1] });
     let met = false;
     const hit = flat > 0.02 && places.some((c) => {
       const far = ((c.x - x) * dir[0] + (c.z - z) * dir[2]) / flat;
@@ -296,10 +352,13 @@ export class Referee implements Server {
     });
     if (!hit) return no(met ? 'blocked' : 'elsewhere');
 
-    const out = t.health <= v.damage;
+    let { damage } = v;
+    if (this.has(v, 'double', 'gold') || (this.end - now < RULES.powers.rushMs && (this.mode === 'duel' || v.role === 'hunter'))) damage *= 2;
+    if (this.has(t, 'shield', 'gold')) damage = Math.ceil(damage / 2);
+    const out = t.health <= damage;
     const was = t.role;
     v.hits++;
-    if (!out) t.health -= v.damage;
+    if (!out) t.health -= damage;
     else {
       v.elims++;
       if (was === 'titan') [t.health, this.side, this.end] = [0, 'hunters', now];
@@ -307,6 +366,7 @@ export class Referee implements Server {
         if (was === 'hunter') this.cast(t, 'minion', 0);
         const { outMs, safeMs } = RULES[this.mode];
         t.health = t.full;
+        t.boostUntil = 0;
         t.out = now + outMs;
         t.safe = t.out + safeMs;
         // Back at the spot farthest from everyone who is still standing.
@@ -317,7 +377,7 @@ export class Referee implements Server {
     }
     this.settle();
     const state = this.state();
-    this.tell('hit', { by: v.id, target: t.id, out, damage: v.damage, was, state });
+    this.tell('hit', { by: v.id, target: t.id, out, damage, was, state });
     return { ok: true, hit: true, out, state };
   }
 
@@ -343,11 +403,12 @@ export class Referee implements Server {
       code: '', house: this.house, free: this.free, phase: start === null ? 'lobby' : over ? 'over' : 'live', mode,
       startsIn: start === null ? null : Math.max(0, start - now), endsIn: start === null ? null : Math.max(0, this.end - now), at: now,
       maxPlayers: RULES.maxPlayers, outMs: RULES[mode].outMs, round: this.round, stations: [], beacons: [], event: null,
+      powers: start === null ? [] : [...this.powers].sort((a, b) => a.n - b.n).map(({ n, kind, x, z, at, until }) => ({ n, kind, x, z, opensIn: Math.round(at - (now - start)), closesIn: until === null ? null : Math.round(until - (now - start)) })),
       winner: best?.id ?? null, side: over && mode === 'hunt' ? this.side ?? 'titan' : null,
       players: seats.map((s): Player => ({
         id: s.id, slot: s.slot, tag: s.tag, title: s.title, name: s.name, ready: s.ready, online: true, hits: s.hits, elims: s.elims, shots: s.shots,
         health: s.out > now ? 0 : s.health, role: s.role, weapon: s.weapon, full: s.full, damage: s.damage, cooldownMs: s.pace, shirt: null,
-        charged: false, clips: false, grounded: false, outIn: Math.max(0, s.out - now), safeIn: Math.max(0, s.safe - now),
+        charged: false, clips: false, grounded: false, outIn: Math.max(0, s.out - now), safeIn: Math.max(0, s.safe - now), boost: s.boostUntil > now ? s.boost : null, boostIn: Math.max(0, s.boostUntil - now),
       })),
     };
   }

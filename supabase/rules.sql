@@ -1,6 +1,7 @@
 -- The one place for game balance. Re-run this file after changing a number.
 -- Times are in milliseconds. "charge" is the extra damage of one charged hit, "lavaShare" the part of full health
 -- lava takes, never below "lavaFloor". Titan health is chosen by the number of players in the room.
+-- "powers" lie about in the house of characters. In the last "rushMs" of a round there every hit counts double, in a hunt only against the Titan.
 -- "arms" counts only in the house of characters: there each weapon has its own damage and pace. "minionPace" is a percentage.
 create or replace function game.rules() returns jsonb language sql immutable set search_path = '' as $$
   select '{
@@ -16,6 +17,7 @@ create or replace function game.rules() returns jsonb language sql immutable set
       "rail":   { "damage": 50, "cooldownMs": 1500 },
       "minionPace": 160
     },
+    "powers": { "count": 3, "firstMs": 8000, "againMs": 18000, "heal": 50, "boostMs": 10000, "near": 0.8, "goldMs": 25000, "darkMs": 15000, "rushMs": 30000 },
     "duel": {
       "roundMs": 180000, "countdownMs": 4000, "outMs": 5000, "safeMs": 2000,
       "duelist": { "health": 100, "damage": 20, "cooldownMs": 500, "heal": 40, "charge": 20 }

@@ -119,6 +119,7 @@ export class Link {
 
   private hear(r: WalkReply) {
     const now = performance.now();
+    if (r.state) this.room.accept(r.state);
     if (r.jump > this.jump) {
       const first = this.jump < 0;
       this.jump = r.jump;

@@ -78,3 +78,7 @@ To rebuild, in an empty work folder (Python 3.13):
 ### The daily house
 
 `src/house/daily.ts` turns the date on the phone into a house, a weapon and a seed for the referee, so everyone opens in the same places against the same four computer players (medium, two minutes). Points: 100 for everyone taken out and half of all damage. The best of the day is kept on the phone. A shared link (`#d=date.points.name`) opens the same challenge with that mark to beat; it is not proof, only a dare. `tests/daily.cjs` plays it.
+
+### Powers and events
+
+Three powers lie about in the house (health, double damage, shield, speed); walking there is enough, and another one comes elsewhere later. Twice a round something happens, in either order: a golden crate that everyone sees through the walls, and a power cut. The last half minute counts double, in a hunt only for the hunters. The Titan picks up nothing. The server decides all of it (`supabase/migrations/010_powers.sql`, numbers under `powers` in `rules.sql`), the referee does the same on the phone, and `src/house/powers.ts` draws it. `tests/powers.cjs` shows each of them.

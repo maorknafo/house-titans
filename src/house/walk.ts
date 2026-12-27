@@ -248,8 +248,8 @@ export class Walk {
     if (room >= 0 && room !== this.room) {
       this.room = room;
       this.hands.environment = this.world.envs[room];
-      this.hands.environmentIntensity = 0.8 * this.world.exposure.value;
     }
+    this.hands.environmentIntensity = 0.8 * this.world.exposure.value * (this.world.dim < 1 ? 1.8 : 1);
     const breath = Math.sin(now / 1150) * 0.005 + Math.sin(now / 2630) * 0.003;
     const h = this.holder;
     h.scale.setScalar((this.handCam.aspect < 1 ? 0.76 : 0.72) * SIZE[this.held]);

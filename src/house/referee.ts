@@ -19,6 +19,9 @@ export const RULES: Balance = numbers(rulesSql);
 type Spots = Record<string, { spots?: [number, number][] }>;
 const PLAN = ((r) => ({ ...r, times: Object.fromEntries(Array.from({ length: r.times }, (_, i) => [i, 0])) }))(numbers(houseSql)) as unknown as Rules & { rooms: Spots };
 
+/** The same numbers for the same seed. */
+export const dice = (seed: number) => () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+
 const EYE = 1.6;
 const EARLY_MS = 200;
 const TRAIL_MS = 1400;
@@ -63,7 +66,9 @@ export class Referee implements Server {
   private sight!: Sight;
   private spots: { room: number; x: number; z: number; yaw: number }[] = [];
 
-  constructor(private readonly now: () => number = () => performance.now(), private readonly random: () => number = Math.random) {}
+  constructor(private readonly now: () => number = () => performance.now(), private random: () => number = Math.random,
+    /** The daily challenge: every try opens in the same house, from the same places. */
+    private readonly fixed: { seed: number; roundMs: number } | null = null) {}
 
   async rpc<T>(fn: string, args: object): Promise<T> {
     // Numbers and names only, as if it had come from far away.
@@ -185,7 +190,8 @@ export class Referee implements Server {
       this.settled = false;
       this.round++;
       this.start = this.now() + RULES[this.mode].countdownMs;
-      this.end = this.start + RULES[this.mode].roundMs;
+      this.end = this.start + (this.fixed?.roundMs ?? RULES[this.mode].roundMs);
+      if (this.fixed) this.random = dice(this.fixed.seed);
       this.build(design(this.house, PLAN));
       this.scatter();
     }
@@ -324,7 +330,7 @@ export class Referee implements Server {
     const loser = this.mode === 'duel' ? order((s) => s.elims * 1000 + s.hits, this.seats.filter((s) => s.elims < most))
       : this.side === 'hunters' ? this.seats.find((s) => s.role === 'titan') : order((s) => s.hits, this.seats.filter((s) => s.role !== 'titan'));
     if (loser) loser.title = Math.floor(this.random() * 12);
-    this.house = 1 + Math.floor(this.random() * HOUSES);
+    if (!this.fixed) this.house = 1 + Math.floor(this.random() * HOUSES);
   }
 
   private state(): RoomState {

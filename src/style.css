@@ -70,7 +70,7 @@ h1{margin:0 auto 16px;width:min(78%,40dvh);pointer-events:none!important}
 [dir=rtl] .cell svg{transform:scaleX(-1)}
 .who input{padding:0;height:24px;outline:0!important}.who:focus-within,button.cell:active{background:#2b414a}
 #play{min-height:84px;font-size:44px}
-.home-ui .pair{margin:8px 0 0}.home-ui #openSolo{width:100%;min-height:52px;margin:10px 0 0;font-size:20px}
+.home-ui .pair{margin:8px 0 0}#openDaily{display:flex;align-items:center;justify-content:center;gap:8px}#openDaily b{font-weight:inherit}#dailyBest{font-size:15px;color:var(--signal)}#dailyBest:empty{display:none}
 .home-ui .note{min-height:0;margin:0;font-size:16px;color:#ffb497}.home-ui .note:not(:empty){margin-top:8px}
 #skip{position:absolute;z-index:2;inset:0;display:flex;align-items:flex-end;justify-content:center;padding-bottom:calc(28px + env(safe-area-inset-bottom));font:600 17px Titan,sans-serif;color:var(--dim)}
 
@@ -366,6 +366,14 @@ select{flex:1;min-width:0;height:56px;border:0;border-radius:0;color:var(--text)
 #house:has(.banner) :is(#houseAim,#houseNote,#houseBig,#houseFire){visibility:hidden}
 @media(prefers-reduced-motion:reduce){#houseRole{animation:none}}
 @media(orientation:landscape) and (max-height:500px){#houseRole{inset:auto 0 12px;padding:40px 22px 12px}#houseRole h2{font-size:26px}#houseRole p{font-size:15px}#houseParty{max-height:calc(100% - 24px);overflow:auto;touch-action:pan-y}#houseParty.solo .versus{display:none}#houseParty.solo #partyList{margin-top:0}#houseParty .pick,#partyBots{margin-top:7px}#houseParty .pick button,#partyBots button{min-height:42px}#partyNote{margin-top:7px}#houseParty .go{position:sticky;bottom:0;margin-top:7px}#houseParty .go .second{min-height:50px}#house.hunt #houseFeed{top:calc(150px + env(safe-area-inset-top))}#houseParty{left:auto;right:calc(72px + env(safe-area-inset-right));width:330px;top:auto;bottom:12px;padding:10px 12px}#partyCode{font-size:32px}#partyReady{min-height:50px}#houseFire{bottom:calc(46px + env(safe-area-inset-bottom))}#houseBig{inset:14% 0 auto}#endTitle{font-size:40px}#endList{margin-top:8px}#houseEnd{justify-content:flex-start}#houseFeed{top:calc(86px + env(safe-area-inset-top))}}
+/* The challenge of the day */
+#house.daily :is(#partyBots,#partyLevel,#partyMode,#partyList,#partyWeapon,#endWeapon,#endList,#houseScore,#houseNext){display:none}
+:is(#housePoints,#endStars,#endShare){display:none}#partyGoal{margin:8px 0 0;font:800 21px/1.25 Titan,sans-serif;color:var(--signal)}#partyGoal:empty{display:none}#house.daily #endNote{display:none}#house.daily #endReady{margin-top:14px}
+#house.daily #housePoints{display:flex;align-items:baseline;gap:8px;margin:4px 0 0;color:var(--text);text-shadow:0 1px 4px #000c;font:700 16px/1.2 Titan,sans-serif}#housePoints b{display:inline-block;font-size:30px;font-weight:900;color:var(--signal)}
+#house.daily #partyNote{font-size:17px;color:var(--text)}
+#house.daily #endStars{display:flex;justify-content:center;gap:10px;margin:14px 0 6px}#endStars i{width:62px;height:62px;background:#4d646c80;clip-path:polygon(50% 2%,63% 36%,98% 38%,70% 60%,80% 95%,50% 75%,20% 95%,30% 60%,2% 38%,37% 36%)}#endStars .on{background:var(--signal)}
+#house.daily #endWho{font-size:22px;font-weight:800}#house.daily #endHead{font-weight:500;color:var(--dim)}#house.daily #endShare{display:block;width:100%;min-height:52px;margin-top:8px}
+@media(orientation:landscape) and (max-height:500px){#houseParty.solo .versus{font-size:24px}#house.daily #houseParty .versus{display:block}#house.daily #endStars{margin:4px 0}#house.daily :is(#endHead,#endCrown,#endReady){margin-top:3px}#endStars i{width:40px;height:40px}}
 /* A phone on its side: the weapon beside its choices, and a view of the house that stays open. */
 @media(orientation:landscape) and (max-height:500px){
   #weaponSheet{max-width:720px;max-height:calc(100dvh - 12px);padding-top:16px}

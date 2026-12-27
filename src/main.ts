@@ -10,6 +10,7 @@ import { accuracy, type Clocks, clocks, outcome, renderHud, renderResults, showT
 import { type HitEvent, NetError, type Player, Room, type RoomState } from './net';
 import type { Hangar } from './home/hangar';
 import { design, randomHouse, validHouse } from './house/layout';
+import { best, DAILY_MS, type Daily, daily, invited as dailyInvite, stars, type Target } from './house/daily';
 import type { Match } from './house/match';
 import type { Walk } from './house/walk';
 import { firstLang, type Key, lang, setLang, t } from './i18n';
@@ -1107,12 +1108,13 @@ let houseJob = 0;
 /** The house on show. Its number says everything about it, so a link shows friends the same one. */
 let houseNo = 0;
 /** The player asked for the computer, and the house is still on its way. */
-let wantSolo = false;
+let wantSolo: false | 'solo' | 'daily' = false;
+let dailyTarget: Target | null = null;
 /** The fight in the house, once the friends' code was loaded. */
 let match: Match | null = null;
 
 /** Puts the friends of the room into the house on show. */
-async function joinHouse() {
+async function joinHouse(challenge: Daily | null = null) {
   const job = houseJob;
   if (!match) {
     const { Match } = await import('./house/match');
@@ -1124,6 +1126,7 @@ async function joinHouse() {
   if (job !== houseJob || !walk?.body || !state?.house) return;
   unlockVoice();
   void keepAwake();
+  [match.daily, match.target] = [challenge, challenge && dailyTarget];
   match.state(state);
   match.enter(walk, quality >= 2);
 }
@@ -1176,8 +1179,9 @@ async function openHouse(no = randomHouse(houseNo)) {
       if (state.house !== no) return void openHouse(state.house);
       await joinHouse();
     } else if (wantSolo) {
+      const kind = wantSolo;
       wantSolo = false;
-      await playSolo();
+      await playSolo(kind);
     }
   } catch (e) {
     if (job !== houseJob) return;
@@ -1195,24 +1199,37 @@ function closeHouse() {
   leaveHouse();
   screen.orientation?.unlock?.();
   show('home');
+  renderRivals();
   void openHangar();
 }
 $('openHouse').addEventListener('click', () => void openHouse());
 $('openSolo').addEventListener('click', () => {
   if (busy) return;
-  wantSolo = true;
+  wantSolo = 'solo';
   void openHouse();
 });
-$('houseSolo').addEventListener('click', () => void playSolo());
+function playDaily() {
+  if (busy || state) return;
+  wantSolo = 'daily';
+  void openHouse(daily().no);
+}
+$('openDaily').addEventListener('click', () => {
+  dailyTarget = null;
+  playDaily();
+});
+$('houseSolo').addEventListener('click', () => void playSolo('solo'));
 /** Rounds against the computer run on this phone alone. */
-async function playSolo() {
+async function playSolo(kind: 'solo' | 'daily') {
   if (busy || state || !walk) return;
   busy = true;
   try {
     const { Referee } = await import('./house/referee');
-    await room.create(playerName(), houseNo, new Referee());
+    const challenge = kind === 'daily' ? daily() : null;
+    // Midnight passed while the house was loading.
+    if (challenge && challenge.no !== houseNo) return void setTimeout(playDaily);
+    await room.create(playerName(), houseNo, challenge ? new Referee(undefined, undefined, { seed: challenge.seed, roundMs: DAILY_MS }) : new Referee());
     $('houseShare').hidden = true;
-    await joinHouse();
+    await joinHouse(challenge);
     await match?.solo();
   } catch (e) {
     console.warn('No round against the computer', e);
@@ -1272,6 +1289,8 @@ function spinArmory() {
 // ---------- Rivalries ----------
 
 function renderRivals() {
+  const top = best();
+  $('dailyBest').textContent = top ? `${'★'.repeat(stars(top.points))} ${top.points}`.trim() : '';
   const all = rivals();
   $('rivalName').textContent = all[0]?.name ?? t('rival');
   $('rivalScore').replaceChildren(...(all[0] ? tally(all[0].won, all[0].lost) : [t('noRival')]));
@@ -1762,6 +1781,13 @@ applyPrefs();
 language(firstLang());
 applyInvite();
 const applyHouse = () => {
+  const day = dailyInvite(location.hash);
+  if (day && !state) {
+    history.replaceState(null, '', location.pathname + location.search);
+    dailyTarget = day.target;
+    playDaily();
+    return true;
+  }
   const no = validHouse(/^#h=(\d{1,4})$/.exec(location.hash)?.[1]);
   if (!no || state) return false;
   history.replaceState(null, '', location.pathname + location.search);

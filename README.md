@@ -74,3 +74,7 @@ To rebuild, in an empty work folder (Python 3.13):
 - `src/house/referee.ts` is a small server on the phone: the same calls, rules and numbers as the database (it reads `supabase/rules.sql` and `supabase/house.sql`). `Room` in `src/net.ts` talks to either one. Rooms of a house that were opened before also work without a connection.
 - `src/house/bots.ts` is the player: ways through the house, eyes, ears, aim. It walks and shoots through the ordinary calls, so the server judges it like anyone else. Its tag begins with `b0700000`; phones show it as a computer, keep no rivalry with it and do not try to connect to it. The phone that brought it moves it, and takes it along when leaving.
 - `tests/bots.mjs` plays about 120 rounds without a screen: nobody stuck, each level stronger than the last, a hunt either side can win. `tests/referee.mjs` compares the referee with the database shot by shot. `tests/solo.cjs` plays in the browser.
+
+### The daily house
+
+`src/house/daily.ts` turns the date on the phone into a house, a weapon and a seed for the referee, so everyone opens in the same places against the same four computer players (medium, two minutes). Points: 100 for everyone taken out and half of all damage. The best of the day is kept on the phone. A shared link (`#d=date.points.name`) opens the same challenge with that mark to beat; it is not proof, only a dare. `tests/daily.cjs` plays it.

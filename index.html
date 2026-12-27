@@ -43,7 +43,7 @@
       <button id="openRivals" class="cell" aria-haspopup="dialog"><span id="rivalName"></span><b id="rivalScore"></b></button>
     </div>
     <button id="play" class="plate" data-t="play"></button>
-    <button id="openSolo" class="second" data-t="openSolo"></button>
+    <div class="pair"><button id="openDaily" class="second"><b data-t="daily"></b><span id="dailyBest"></span></button><button id="openSolo" class="second" data-t="openSolo"></button></div>
     <div class="pair"><button id="openJoin" class="second" aria-haspopup="dialog" data-t="join"></button><button id="openHouse" class="second" data-t="openHouse"></button></div>
     <p id="homeNote" class="note" role="alert"></p>
   </div>
@@ -142,7 +142,7 @@
   <svg id="houseAim" viewBox="-40 -40 80 80" aria-hidden="true"><path d="M0-22V-9M0 22V9M-22 0H-9M22 0H9"/><circle r="2.4"/></svg>
   <div id="houseRed" aria-hidden="true"></div>
   <svg id="houseHurt" viewBox="-100 -100 200 200" aria-hidden="true"><path d="M-46-78A90 90 0 0 1 46-78L36-62A72 72 0 0 0-36-62Z"/></svg>
-  <div id="houseTop"><p id="houseClock" dir="ltr">3:00</p><div id="houseTitan"><p><span id="houseTitanName"></span><b id="houseTitanHealth"></b></p><span><i id="houseTitanIn"></i></span></div><ol id="houseScore"></ol></div>
+  <div id="houseTop"><p id="houseClock" dir="ltr">3:00</p><div id="houseTitan"><p><span id="houseTitanName"></span><b id="houseTitanHealth"></b></p><span><i id="houseTitanIn"></i></span></div><p id="housePoints"><b>0</b> <span></span></p><ol id="houseScore"></ol></div>
   <ol id="houseFeed" aria-live="polite"></ol>
   <p id="houseNote" role="status"></p>
   <p id="houseBig" aria-live="assertive"></p>
@@ -152,23 +152,23 @@
   <section id="houseOut" aria-live="assertive"><h2 id="houseOutTitle"></h2><p data-t="houseOutText"></p><b id="houseOutLeft"></b></section>
   <div id="houseStart"><button id="houseSolo" class="plate" data-t="openSolo"></button><button id="housePlay" class="second" data-t="housePlay"></button></div>
   <section id="houseParty">
-    <h2 class="versus" data-t="openSolo"></h2>
+    <h2 id="partyTitle" class="versus"></h2>
     <div class="who"><p id="partyCode" dir="ltr" data-label="roomCode"></p><button id="partyInvite" class="second" data-t="invite"></button></div>
     <ol id="partyList"></ol>
     <div id="partyBots"><span id="botLabel" data-t="bots"></span><button id="botLess" data-label="botLess">−</button><b id="botCount" aria-live="polite">0</b><button id="botMore" data-label="botMore">+</button></div>
     <div id="partyLevel" class="pick" role="group"><button id="level_easy" data-t="easy"></button><button id="level_normal" data-t="normal"></button><button id="level_hard" data-t="hard"></button></div>
     <div id="partyMode" class="pick" role="group"><button id="modeHunt" data-t="modeHunt"></button><button id="modeFree" data-t="modeFree"></button></div>
-    <p id="partyNote" role="status"></p>
+    <p id="partyNote" role="status"></p><p id="partyGoal"></p>
     <div class="go"><button id="partyWeapon" class="second" data-label="weapon" aria-haspopup="dialog"><svg viewBox="0 0 52 34" aria-hidden="true"><path/></svg></button><button id="partyReady" class="plate"></button></div>
   </section>
   <p id="houseHint" data-t="houseHint"></p>
   <div id="stick" aria-hidden="true"><i></i></div>
   <div id="houseCover"><svg viewBox="0 0 100 100" aria-hidden="true"><path d="M50 8 90 44V74L72 92H28L10 74V44Z" fill="#e9e4d6"/><path d="M18 50H82V63H18Z" fill="#0b1215"/><path class="scan" d="M22 53.5H78V59.5H22Z" fill="#f0642d"/></svg><p id="houseLoad" role="status"></p><button id="houseRetry" class="second" data-t="houseRetry" hidden></button></div>
   <section id="houseEnd">
-    <h2 id="endTitle"></h2><p id="endWho"></p>
+    <h2 id="endTitle"></h2><p id="endStars" role="img"><i></i><i></i><i></i></p><p id="endWho"></p>
     <ol id="endList"></ol>
     <p id="endHead"></p><p id="endCrown"></p><p id="endNote" role="status"></p>
-    <div class="go"><button id="endWeapon" class="second" data-label="weapon" aria-haspopup="dialog"><svg viewBox="0 0 52 34" aria-hidden="true"><path/></svg></button><button id="endReady" class="plate"></button></div><button id="endLeave" class="quiet" data-t="leave"></button>
+    <div class="go"><button id="endWeapon" class="second" data-label="weapon" aria-haspopup="dialog"><svg viewBox="0 0 52 34" aria-hidden="true"><path/></svg></button><button id="endReady" class="plate"></button></div><button id="endShare" class="second" data-t="dailyShare"></button><button id="endLeave" class="quiet" data-t="leave"></button>
   </section>
 </main>
 

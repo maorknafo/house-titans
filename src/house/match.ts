@@ -8,6 +8,7 @@ import { prefs } from '../prefs';
 import { record, rivalOf } from '../rivals';
 import { sfx } from '../sound';
 import type { OwnWeapon } from '../weapons/rig';
+import { best, DAILY_BOTS, type Daily, dateText, keep, link as dailyLink, points, stars, STARS, type Target } from './daily';
 import type { Crew, Level } from './bots';
 import { allied, Arena, roleIn, weaponIn } from './arena';
 import { Link } from './link';
@@ -18,6 +19,8 @@ const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getEleme
 const JITTER_MS = 60;
 /** How long the last blow of a hunt is watched before the results. */
 const WATCH_MS = 2600;
+/** Kept apart from the words around it, whatever its direction. */
+const named = (who: Target) => `\u2068${who.name || t('guest')}\u2069`;
 const LEVELS: Level[] = ['easy', 'normal', 'hard'];
 const SEATS = 'house-titans-bots';
 const LIKED = 'house-titans-solo';
@@ -40,6 +43,10 @@ type Phase = 'alone' | 'lobby' | 'count' | 'live' | 'over';
 export class Match {
   /** Set by the page, which owns the room and the houses. */
   weapon: () => OwnWeapon = () => 'pulse';
+  /** Set while this is the challenge of the day. */
+  daily: Daily | null = null;
+  target: Target | null = null;
+  private record = false;
   /** The last blow was watched to its end. */
   onWatched: () => void = () => {};
   private s: RoomState | null = null;
@@ -72,6 +79,7 @@ export class Match {
   constructor(private readonly room: Room) {
     $('partyReady').addEventListener('click', () => void this.ready());
     $('endReady').addEventListener('click', () => void this.ready());
+    $('endShare').addEventListener('click', () => void this.share());
     $('modeHunt').addEventListener('click', () => void this.mode(false));
     $('modeFree').addEventListener('click', () => void this.mode(true));
     $('botMore').addEventListener('click', () => void this.bots(1));
@@ -105,7 +113,7 @@ export class Match {
   /** What this player holds now. */
   private get weaponNow() {
     const { s, me } = this;
-    return s && me && roleIn(s, me) === 'titan' ? weaponIn(s, me) : this.weapon();
+    return s && me && roleIn(s, me) === 'titan' ? weaponIn(s, me) : this.choice;
   }
   /** The end of a hunt is on screen, and the house must stay. */
   get watching() {
@@ -205,17 +213,37 @@ export class Match {
     this.follow();
   }
 
+  /** The weapon of the day, or the player's own. */
+  private get choice() {
+    return this.daily?.weapon ?? this.weapon();
+  }
+
+  private async share() {
+    const { daily: d, ended } = this;
+    const me = ended?.players.find((p) => p.id === this.room.me);
+    if (!d || !me) return;
+    const n = Math.max(points(me), best(d.day)?.points ?? 0);
+    const url = dailyLink(d.day, n, me.name);
+    const text = t('dailyText', dateText(d.day), '⭐'.repeat(stars(n)), n);
+    try {
+      if (navigator.share) return await navigator.share({ title: 'House Titans', text, url });
+      await navigator.clipboard.writeText(`${text}\n${url}`);
+      $('endShare').textContent = t('copied');
+      window.setTimeout(() => ($('endShare').textContent = t('dailyShare')), 1800);
+    } catch { /* the player closed the share sheet */ }
+  }
+
   /** The weapon in hand follows the choice and the role, and the others are told. */
   arm() {
     const { s, me } = this;
     if (!s || !me) return;
     this.walk?.hold(this.weaponNow);
-    if (this.arming || s.phase === 'live' || me.weapon === this.weapon()) return;
+    if (this.arming || s.phase === 'live' || me.weapon === this.choice) return;
     this.arming = true;
-    void this.room.arm(this.weapon()).catch(() => {}).then(() => {
+    void this.room.arm(this.choice).catch(() => {}).then(() => {
       this.arming = false;
       // Changed again in the meantime.
-      if (this.s?.phase !== 'live' && this.me && this.me.weapon !== this.weapon()) window.setTimeout(() => this.arm(), 1500);
+      if (this.s?.phase !== 'live' && this.me && this.me.weapon !== this.choice) window.setTimeout(() => this.arm(), 1500);
     });
   }
 
@@ -224,7 +252,7 @@ export class Match {
     if (this.crew) return this.crew;
     const { Crew } = await import('./bots');
     const crew = (this.crew ??= new Crew(this.room.server));
-    crew.level = liked().level;
+    crew.level = this.daily ? 'normal' : liked().level;
     crew.onState = (s) => this.crew === crew && this.room.accept(s);
     crew.others = (id) => {
       if (id === this.room.me) return this.walk?.body ?? null;
@@ -238,7 +266,7 @@ export class Match {
 
   /** Against the computer: as many and as good as last time. */
   async solo() {
-    const { count, free } = liked();
+    const { count, free } = this.daily ? { count: DAILY_BOTS, free: true } : liked();
     const crew = await this.gather();
     if (!free) await this.room.free(false);
     while (crew.size < count) await crew.add('', t('botNames').split(','));
@@ -306,6 +334,7 @@ export class Match {
   leave() {
     this.crew?.leave();
     this.crew = null;
+    this.daily = this.target = null;
     this.link?.close();
     this.link = null;
     this.arena?.dispose();
@@ -349,9 +378,12 @@ export class Match {
         const me = this.ended.players.find((p) => p.id === this.room.me);
         if (me) {
           const how = outcome(this.ended, me);
-          sfx.over(how);
+          if (this.daily) this.record = keep(this.daily.day, points(me));
+          const good = this.daily ? (this.record ? 'win' : 'draw') : how;
+          sfx.over(good);
           const verdict: Line = how === 'win' ? 'victory' : how === 'lose' ? 'defeat' : 'draw';
-          announce(this.ended.mode === 'hunt' && !this.watched ? (this.ended.side === 'hunters' ? 'titanDown' : 'titanRules') : verdict, 700);
+          if (this.daily) this.record && announce('victory', 700);
+          else announce(this.ended.mode === 'hunt' && !this.watched ? (this.ended.side === 'hunters' ? 'titanDown' : 'titanRules') : verdict, 700);
           // A rivalry is between two.
           const [foe, more] = this.ended.players.filter((p) => p !== me);
           if (foe && !isBot(foe) && !more && this.ended.mode === 'duel') record(`${me.id}/${this.ended.round}`, foe.tag, foe.name, how);
@@ -542,12 +574,31 @@ export class Match {
     }
   }
 
+  private dailyEnd(d: Daily, me: Player) {
+    const n = points(me);
+    const got = stars(n);
+    const { target } = this;
+    const top = best(d.day);
+    $('houseEnd').className = got ? 'win' : 'draw';
+    $('endTitle').textContent = t('dailyPoints', n);
+    [...$('endStars').children].forEach((e, i) => e.classList.toggle('on', i < got));
+    $('endStars').setAttribute('aria-label', t('dailyStars', got));
+    const passed = target && n > target.points;
+    $('endWho').textContent = target ? t(passed ? 'dailyPassed' : 'dailyShort', named(target), passed ? n - target.points : target.points - n)
+      : this.record ? t('dailyRecord') : top ? t('dailyBest', top.points) : '';
+    const next = STARS[got];
+    $('endCrown').textContent = next ? t('dailyMore', next - n) : t('dailyFull');
+    $('endHead').hidden = false;
+    $('endHead').textContent = t('dailyLine', me.elims, accuracy(me), top?.tries ?? 1);
+  }
+
   /** Draws everything that is not on a clock. */
   render() {
     const { s, phase } = this;
     const root = $('house');
     root.dataset.phase = phase;
     root.classList.toggle('out', this.out);
+    root.classList.toggle('daily', !!this.daily);
     if (!s) return;
     const me = this.me;
     const hunt = this.hunting;
@@ -573,6 +624,7 @@ export class Match {
     const waiting = (alone: string) => (solo ? '' : s.players.length < 2 ? alone : ready ? t('readyCount', ready, s.players.length) : '');
     if (phase === 'lobby') {
       $('houseParty').classList.toggle('solo', solo);
+      $('partyTitle').textContent = this.daily ? `${t('daily')} ${dateText(this.daily.day)}` : t('openSolo');
       $('partyCode').textContent = s.code;
       const bots = s.players.filter(isBot).length;
       const own = this.crew?.size ?? 0;
@@ -585,7 +637,10 @@ export class Match {
       const foe = s.players.length === 2 ? s.players.find((p) => p !== me) : undefined;
       const past = rivalOf(foe?.tag);
       const rule = hunt ? t(solo ? 'soloHunt' : 'houseHunt') : past ? (past.last === 'lose' ? t('owe', past.name) : t('headLine', past.name, past.won, past.lost)) : `${t('partyRule')}${foe ? ` ${t('goalMore')}` : ''}`;
-      $('partyNote').textContent = waiting(t('partyAlone')) || rule;
+      const top = this.daily && best(this.daily.day);
+      const goal = this.target ? t('dailyBeat', named(this.target), this.target.points) : top ? t('dailyBest', top.points) : '';
+      $('partyNote').textContent = this.daily ? `${t('dailyRule', t(this.daily.weapon))}` : waiting(t('partyAlone')) || rule;
+      $('partyGoal').textContent = goal;
       $('partyNote').classList.toggle('past', !!past && !ready);
       $('partyMode').hidden = s.players.length < 3;
       $('modeHunt').setAttribute('aria-pressed', String(!s.free));
@@ -604,6 +659,17 @@ export class Match {
         $('houseRole').className = titan === me ? 'titan' : '';
         $('houseRoleTitle').textContent = titan === me ? t('beTitan') : t('beHunter', titan.name);
         $('houseRoleText').textContent = t(titan === me ? 'beTitanText' : 'beHunterText');
+      }
+      if (this.daily && me) {
+        const n = points(me);
+        const next = STARS.find((v) => v > n);
+        const [b, span] = $('housePoints').children;
+        if (b.textContent !== String(n)) {
+          b.textContent = String(n);
+          if (n) b.animate([{ transform: 'scale(1.35)' }, { transform: 'none' }], 260);
+        }
+        const beat = this.target && this.target.points > n ? this.target : null;
+        span.textContent = beat ? t('dailyBeat', named(beat), beat.points) : next ? t('dailyNext', next) : t('dailyFull');
       }
       $('houseOutTitle').textContent = t(me?.role === 'minion' ? 'turned' : 'outTitle');
       // In a hunt health tells who needs help; otherwise eliminations are the score.
@@ -635,10 +701,11 @@ export class Match {
       }));
       const loser = [...s.players, ...was.players].find((p) => p.title !== null);
       $('endCrown').textContent = loser ? `${titleOf(loser)}: ${loser.name}` : '';
+      if (this.daily && mine) this.dailyEnd(this.daily, mine);
       const b = $<HTMLButtonElement>('endReady');
       const alone = s.players.length < 2;
       b.disabled = !alone && !here && !me?.ready;
-      b.textContent = alone ? t('back') : !here ? t('nextHouse', Math.round(Math.min(0.99, this.loading) * 100)) : t(me?.ready ? 'cancel' : how === 'lose' && foe ? 'revenge' : 'rematch');
+      b.textContent = alone ? t('back') : !here ? t('nextHouse', Math.round(Math.min(0.99, this.loading) * 100)) : t(this.daily ? 'dailyAgain' : me?.ready ? 'cancel' : how === 'lose' && foe ? 'revenge' : 'rematch');
       $('endNote').textContent = waiting(t('leftAll'));
     }
   }

@@ -3,7 +3,7 @@ import { banner } from '../banner';
 import { buzz } from '../device';
 import { accuracy, type Clocks, clocks, outcome, tally, titleOf } from '../hud';
 import { type Key, t } from '../i18n';
-import { type Boost, type HitEvent, isBot, type NetError, type Player, type Room, type RoomState } from '../net';
+import { type Boost, type Game, GAMES, type HitEvent, isBot, type NetError, type Player, type Room, type RoomState } from '../net';
 import { prefs } from '../prefs';
 import { FEATS, type Feats, finish, type Gain, look, readLook } from '../progress';
 import { badge, showGain } from '../ranks';
@@ -15,7 +15,7 @@ import type { Crew, Level } from './bots';
 import { allied, Arena, roleIn, weaponIn } from './arena';
 import { Link } from './link';
 import { type Lying, sign, TINT } from './powers';
-import { RUSH_MS } from './rules';
+import { RACE_STEPS, RUSH_MS } from './rules';
 import { COLORS } from './people';
 import type { Walk } from './walk';
 
@@ -29,17 +29,37 @@ const LEVELS: Level[] = ['easy', 'normal', 'hard'];
 const SEATS = 'house-titans-bots';
 const LIKED = 'house-titans-solo';
 /** How this player likes to meet the computer. */
-const liked = (): { count: number; level: Level; free: boolean } => {
-  let was: { count?: unknown; level?: unknown; free?: unknown } = {};
+const liked = (): { count: number; level: Level; game: Game | 'party' } => {
+  let was: { count?: unknown; level?: unknown; game?: unknown } = {};
   try {
     was = JSON.parse(localStorage.getItem(LIKED) ?? '{}');
   } catch { /* first time */ }
-  return { count: Math.min(5, Math.max(1, Number(was.count) || 3)), level: LEVELS.includes(was.level as Level) ? (was.level as Level) : 'easy', free: was.free !== false };
+  return { count: Math.min(5, Math.max(1, Number(was.count) || 3)), level: LEVELS.includes(was.level as Level) ? (was.level as Level) : 'easy', game: was.game === 'party' || GAMES.includes(was.game as Game) ? (was.game as Game) : 'free' };
 };
 const save = (what: object) => {
   try {
     localStorage.setItem(LIKED, JSON.stringify({ ...liked(), ...what }));
   } catch { /* private mode */ }
+};
+/** The last round of an evening is over. */
+const last = (s: RoomState) => !!s.party && s.phase === 'over' && s.party.round >= s.party.of;
+const ICONS: Record<Game | 'party', string> = {
+  party: 'M12 2l3 6.5 7 .8-5.200 4.700 1.500 7L12 17.500 5.700 21l1.500-7L2 9.300l7-.8z',
+  free: 'M12 3v5M12 16v5M3 12h5M16 12h5M12 6.500a5.500 5.500 0 1 0 0 11 5.500 5.500 0 0 0 0-11z',
+  crown: 'M3 19 2 7l5.500 4.500L12 4l4.500 7.500L22 7l-1 12z',
+  one: 'M13 2 5 13.500h6L9.500 22 19 9.500h-6.500z',
+  arms: 'M2 8h17v5h-6l-1 3H9l-1 4H4l1-7H2zM19 9.500h3',
+  dark: 'M20 14.500A8.500 8.500 0 1 1 9.500 4a7 7 0 0 0 10.500 10.500z',
+  hunt: 'M12 2l8 4.500v8.500L16 21H8l-4-6V6.500zM6 11h12v3H6z',
+};
+const picture = (game: Game | 'party') => {
+  const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+  svg.setAttribute('viewBox', '0 0 24 24');
+  svg.setAttribute('aria-hidden', 'true');
+  const path = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+  path.setAttribute('d', ICONS[game]);
+  svg.append(path);
+  return svg;
 };
 type Phase = 'alone' | 'lobby' | 'count' | 'live' | 'over';
 
@@ -63,6 +83,9 @@ export class Match {
   private gain: Gain | null = null;
   /** A rank and colours the server was told about. */
   private told = 0;
+  /** When the last news of the room arrived. */
+  private heardAt = 0;
+  private podium = '';
   /** The last blow was watched to its end. */
   onWatched: () => void = () => {};
   private s: RoomState | null = null;
@@ -96,8 +119,7 @@ export class Match {
     $('partyReady').addEventListener('click', () => void this.ready());
     $('endReady').addEventListener('click', () => void this.ready());
     $('endShare').addEventListener('click', () => void this.share());
-    $('modeHunt').addEventListener('click', () => void this.mode(false));
-    $('modeFree').addEventListener('click', () => void this.mode(true));
+    for (const id of ['partyGame', 'endGame']) $(id).addEventListener('click', () => this.choose());
     $('botMore').addEventListener('click', () => void this.bots(1));
     $('botLess').addEventListener('click', () => void this.bots(-1));
     for (const level of LEVELS) $(`level_${level}`).addEventListener('click', () => {
@@ -126,10 +148,23 @@ export class Match {
     const me = s.players.find((q) => q.id === this.room.me);
     return s.mode === 'hunt' && s.phase !== 'lobby' && me ? (p === me || allied(s, me, p) ? 'var(--charge)' : 'var(--signal)') : this.color(p);
   }
+  /** Weapons change with every rival taken out. */
+  private get racing() {
+    return this.s?.game === 'arms' && this.s.phase === 'live';
+  }
+  /** Points of a round by now: the crown counts also between two messages. */
+  private score(s: RoomState, p: Player) {
+    if (s.game !== 'crown') return p.elims;
+    const now = Math.min(performance.now(), this.clock?.end ?? 0);
+    return p.score + (s.phase === 'live' && s.crown === p.id ? Math.max(0, Math.floor((now - this.heardAt) / 1000)) : 0);
+  }
+  private scoreText(s: RoomState, p: Player) {
+    return s.game === 'arms' ? `\u2066${Math.min(p.elims, RACE_STEPS)}/${RACE_STEPS}\u2069` : String(this.score(s, p));
+  }
   /** What this player holds now. */
   private get weaponNow() {
     const { s, me } = this;
-    return s && me && roleIn(s, me) === 'titan' ? weaponIn(s, me) : this.choice;
+    return s && me && (roleIn(s, me) === 'titan' || this.racing) ? weaponIn(s, me) : this.choice;
   }
   /** The end of a hunt is on screen, and the house must stay. */
   get watching() {
@@ -216,9 +251,11 @@ export class Match {
   state(s: RoomState) {
     const before = this.s;
     this.s = s;
+    this.heardAt = performance.now();
     if (!before && !this.room.server.solo) void this.regain(s);
     this.crew?.state(s);
     this.powers(before, s);
+    this.prizes(before, s);
     // The last look at a round is its result. A new house may already be on the way.
     if (s.phase === 'over') this.ended = s;
     const early = !!this.clock && this.clock.end - performance.now() > 400;
@@ -250,6 +287,24 @@ export class Match {
     } catch { /* the player closed the share sheet */ }
   }
 
+  /** The crown went to someone else, or a race brought another weapon. */
+  private prizes(before: RoomState | null, s: RoomState) {
+    if (this.phase !== 'live' || !before || before.round !== s.round || s.phase !== 'live') return;
+    if (s.crown && s.crown !== before.crown) {
+      const mine = s.crown === this.room.me;
+      if (mine) sfx.power('gold');
+      else sfx.station();
+      buzz(mine ? [40, 40, 120] : [40]);
+      this.note(mine ? t('got_crown') : t('lostCrown', this.player(s.crown)?.name ?? ''), mine, 1500);
+    }
+    const was = before.players.find((p) => p.id === this.room.me);
+    const { me } = this;
+    if (s.game === 'arms' && me && was && was.weapon !== me.weapon) {
+      sfx.power('fast');
+      this.note(t('gotWeapon', t(me.weapon)), true, 1500);
+    }
+  }
+
   private powers(before: RoomState | null, s: RoomState) {
     const now = performance.now();
     const was = this.lying;
@@ -261,7 +316,7 @@ export class Match {
     // Mine, if it was within reach and did something.
     const took = was.find((w) => w.open <= now && !this.lying.some((l) => l.n === w.n && l.open <= now + 200)
       && (w.kind === 'health' ? me.health > old.health && !old.outIn : me.boost === w.kind && me.boostIn > Math.max(old.boostIn, 7000)));
-    if (!took || took.kind === 'dark') return;
+    if (!took || took.kind === 'dark' || took.kind === 'crown') return;
     this.feats.powers++;
     if (took.kind === 'gold') this.feats.gold++;
     sfx.power(took.kind);
@@ -284,7 +339,7 @@ export class Match {
       $('house').classList.toggle('dark', this.dark);
       if (cut) {
         sfx.blackout();
-        announce('power', 300);
+        if (this.s?.game !== 'dark') announce('power', 300);
       } else if (live) sfx.back();
     }
     if (walk?.world) {
@@ -293,7 +348,7 @@ export class Match {
       const want = !cut ? 1 : age < 700 && !prefs.lessFlash ? (Math.sin(age / 23) * Math.sin(age / 61) > 0.1 ? 0.8 : 0.24) : 0.3;
       if (walk.world.dim !== want) walk.world.darken(want);
     }
-    const rush = live && !!clock && clock.end - now < RUSH_MS && clock.end > now;
+    const rush = live && this.s?.game !== 'one' && !!clock && clock.end - now < RUSH_MS && clock.end > now;
     if (rush && !this.rush) {
       this.big(t(this.hunting ? 'rushHunt' : 'rush'));
       sfx.giant();
@@ -301,12 +356,14 @@ export class Match {
     }
     this.rush = rush;
     $('house').classList.toggle('rush', rush);
-    const room = gold && walk?.world ? walk.world.layout.rooms[walk.world.roomAt(gold.x, gold.z)]?.name.replace(/_.*/, '') : '';
-    const news = gold ? t('goldIn', room ? t(room as Key) : '') : cut ? t('darkNow') : rush ? '×2' : '';
+    const prize = gold ?? open.find((p) => p.kind === 'crown');
+    const room = prize && walk?.world ? walk.world.layout.rooms[walk.world.roomAt(prize.x, prize.z)]?.name.replace(/_.*/, '') : '';
+    const king = live && this.s?.crown ? this.player(this.s.crown) : undefined;
+    const news = king ? (king.id === this.room.me ? t('crownMine') : t('crownAt', king.name)) : prize ? t(gold ? 'goldIn' : 'crownIn', room ? t(room as Key) : '') : cut && this.s?.game !== 'dark' ? t('darkNow') : rush ? '×2' : '';
     if (news !== this.news) {
       this.news = news;
       $('houseNews').textContent = news;
-      $('houseNews').className = gold ? 'gold' : '';
+      $('houseNews').className = prize || king ? 'gold' : '';
       if (gold) {
         sfx.station();
         announce('gold', 200);
@@ -373,10 +430,10 @@ export class Match {
 
   /** Against the computer: as many and as good as last time. */
   async solo() {
-    const { count, free } = this.daily ? { count: DAILY_BOTS, free: true } : liked();
+    const { count, game } = this.daily ? { count: DAILY_BOTS, game: 'free' as const } : liked();
     const crew = await this.gather();
-    if (!free) await this.room.free(false);
     while (crew.size < count) await crew.add('', t('botNames').split(','));
+    if (game !== 'free') await this.room.game(game);
     this.render();
   }
 
@@ -408,17 +465,17 @@ export class Match {
     } catch { /* nothing was kept */ }
   }
 
-  private async mode(free: boolean) {
-    if (this.busy || !this.s || this.s.free === free) return;
+  private async play(game: Game | 'party') {
+    if (this.busy || !this.s) return;
     this.busy = true;
     try {
-      await this.room.free(free);
-      if (this.room.server.solo) save({ free });
-      sfx.slide();
+      await this.room.game(game);
+      if (this.room.server.solo) save({ game });
     } catch {
       this.note(t('noLink'));
     } finally {
       this.busy = false;
+      this.render();
     }
   }
 
@@ -447,6 +504,7 @@ export class Match {
     this.daily = this.target = null;
     this.gain = null;
     this.told = 0;
+    this.podium = '';
     this.link?.close();
     this.link = null;
     this.arena?.dispose();
@@ -494,14 +552,18 @@ export class Match {
           const how = outcome(this.ended, me);
           if (this.daily) this.record = keep(this.daily.day, points(me));
           const got = this.daily ? stars(points(me)) : 0;
-          this.gain = finish(`${me.id}/${this.ended.round}`, { ...this.feats, won: this.daily ? got > 0 : how === 'win', elims: me.elims, hits: me.hits, points: points(me), hunt: this.ended.mode === 'hunt',
-            friends: this.ended.players.some((p) => p !== me && !isBot(p)), stars: got, weapon: roleIn(this.ended, me) === 'titan' ? null : me.weapon });
+          this.gain = finish(`${me.id}/${this.ended.round}`, { ...this.feats, won: this.daily ? got > 0 : how === 'win', elims: me.elims, hits: me.hits, points: points(me) + (this.ended.game === 'crown' ? me.score * 5 : 0),
+            crown: this.ended.game === 'crown' ? me.score : 0, party: Number(last(this.ended)), hunt: this.ended.mode === 'hunt',
+            friends: this.ended.players.some((p) => p !== me && !isBot(p)), stars: got, weapon: roleIn(this.ended, me) === 'titan' || this.ended.game === 'arms' ? null : me.weapon });
           showGain($('endGain'), this.gain, true);
           this.dress();
-          const good = this.daily ? (this.record ? 'win' : 'draw') : how;
+          // An evening ends with its own winner.
+          const top = last(this.ended) ? this.ended.players.every((p) => p.stars <= me.stars) : null;
+          const good = this.daily ? (this.record ? 'win' : 'draw') : top === null ? how : top ? 'win' : 'draw';
           sfx.over(good);
           const verdict: Line = how === 'win' ? 'victory' : how === 'lose' ? 'defeat' : 'draw';
           if (this.daily) this.record && announce('victory', 700);
+          else if (top !== null) top && announce('victory', 700);
           else announce(this.ended.mode === 'hunt' && !this.watched ? (this.ended.side === 'hunters' ? 'titanDown' : 'titanRules') : verdict, 700);
           // A rivalry is between two.
           const [foe, more] = this.ended.players.filter((p) => p !== me);
@@ -556,6 +618,10 @@ export class Match {
       if (left === 60 && this.second === 61) announce('lastMinute');
       $('houseClock').textContent = `${Math.floor(left / 60)}:${String(left % 60).padStart(2, '0')}`;
       $('houseClock').classList.toggle('last', left <= 10);
+      // The rule for a while, then only its name.
+      const game = this.daily ? null : s.game;
+      const goal = !game ? '' : now < clock.start + 9000 ? t(`rule_${game}`) : t(`game_${game}`);
+      if ($('houseGoal').textContent !== goal) $('houseGoal').textContent = goal;
       if (left <= 10 && left > 0 && left !== this.second) sfx.beep();
       if (out) $('houseOutLeft').textContent = String(Math.ceil((clock.out[this.room.me] - now) / 1000));
       const safe = !out && now < clock.safe[this.room.me];
@@ -567,6 +633,7 @@ export class Match {
       const me = this.me;
       if (me) this.vitals(out ? 0 : me.health || me.full, me.full);
     }
+    if (left !== this.second && this.phase === 'live' && s.game === 'crown' && s.crown) this.scores(s);
     this.second = left;
   }
 
@@ -718,6 +785,105 @@ export class Match {
     $('endHead').textContent = t('dailyLine', me.elims, accuracy(me), top?.tries ?? 1);
   }
 
+  private chip(p: Player, text: string, of: RoomState) {
+    const { phase } = this;
+    const li = document.createElement('li');
+    li.style.setProperty('--c', this.side(of, p));
+    li.classList.toggle('me', p.id === this.room.me);
+    li.classList.toggle('rdy', p.ready);
+    li.classList.toggle('bot', isBot(p));
+    const name = document.createElement('span');
+    name.textContent = p.name;
+    const b = document.createElement('b');
+    b.textContent = text;
+    const seen = readLook(p.look);
+    if (seen && phase !== 'live' && phase !== 'count') li.append(badge(seen.rank));
+    li.append(name, b);
+    return li;
+  }
+
+  /** In a hunt health tells who needs help; otherwise the points of the round. */
+  private scores(s: RoomState) {
+    const me = this.room.me;
+    const hunt = this.hunting;
+    const list = hunt ? s.players.filter((p) => p.role !== 'titan' && p.id !== me).sort((a, b) => Number(b.role === 'hunter') - Number(a.role === 'hunter') || a.slot - b.slot)
+      : [...s.players].sort((a, b) => this.score(s, b) - this.score(s, a) || a.slot - b.slot);
+    $('houseScore').replaceChildren(...list.map((p) => {
+      const li = this.chip(p, hunt ? (p.health ? String(p.health) : '✕') : this.scoreText(s, p), s);
+      li.classList.toggle('king', s.crown === p.id);
+      return li;
+    }));
+  }
+
+  /** The button with the game that comes next. */
+  private offer(b: HTMLElement, s: RoomState, over = false) {
+    const next = s.next ?? 'free';
+    const { party } = s;
+    const between = !!party && party.round > 0 && party.round < party.of;
+    b.hidden = !!this.daily || !s.next;
+    // A choice now would end the evening in the middle; whoever wants that goes back to the lobby.
+    (b as HTMLButtonElement).disabled = over && between;
+    const name = t(party && !between ? 'game_party' : `game_${next}`);
+    const shown = party && !between ? 'party' : next;
+    b.querySelector('svg')?.remove();
+    b.append(picture(shown));
+    b.children[0].textContent = between ? `${t('roundOf', party.round + 1, party.of)}: ${name}` : over ? t('nextGame', name) : name;
+    b.children[1].textContent = t(party && !between ? 'rule_party' : `rule_${next}`);
+  }
+
+  private choose() {
+    const { s } = this;
+    if (!s) return;
+    const now = s.party ? 'party' : s.next;
+    $('gameList').replaceChildren(...(['party', ...GAMES] as const).map((game) => {
+      const b = document.createElement('button');
+      b.id = `game_${game}`;
+      b.className = 'game';
+      b.setAttribute('aria-pressed', String(game === now));
+      b.disabled = game === 'hunt' && s.players.length < 3;
+      const name = document.createElement('b');
+      name.textContent = t(`game_${game}`);
+      const rule = document.createElement('span');
+      rule.textContent = t(b.disabled ? 'needThree' : `rule_${game}`);
+      b.append(picture(game), name, rule);
+      b.addEventListener('click', () => {
+        $<HTMLDialogElement>('gameSheet').close();
+        if (game !== now) void this.play(game);
+      });
+      return b;
+    }));
+    sfx.slide();
+    $<HTMLDialogElement>('gameSheet').showModal();
+  }
+
+  /** The evening is over: the first three on their steps. */
+  private evening(s: RoomState, me: Player | undefined) {
+    const all = [...s.players].sort((a, b) => b.stars - a.stars || b.gain - a.gain || a.slot - b.slot);
+    const top = all.filter((p) => p.stars === all[0].stars);
+    $('houseEnd').className = `night ${me && top.includes(me) ? 'win' : 'draw'}`;
+    $('endTitle').textContent = top.length > 1 ? t('partyTie') : top[0] === me ? t('partyMine') : t('partyOf', top[0].name);
+    const key = `${s.code}/${s.round}`;
+    if (this.podium !== key) {
+      this.podium = key;
+      $('endPodium').replaceChildren(...all.slice(0, 3).map((p) => {
+        // Equal stars stand on the same step.
+        const place = all.findIndex((q) => q.stars === p.stars) + 1;
+        const li = document.createElement('li');
+        li.className = `p${place}${p === me ? ' me' : ''}`;
+        li.style.setProperty('--c', this.color(p));
+        const name = document.createElement('span');
+        name.textContent = p.name;
+        const step = document.createElement('b');
+        step.textContent = String(place);
+        const sum = document.createElement('small');
+        sum.textContent = t('starsN', p.stars);
+        li.append(name, sum, step);
+        return li;
+      }));
+    }
+    return all.slice(3);
+  }
+
   /** Draws everything that is not on a clock. */
   render() {
     const { s, phase } = this;
@@ -733,25 +899,12 @@ export class Match {
     root.classList.toggle('titan', hunt && inRound && !!me && me.role !== 'hunter');
     const ready = s.players.filter((p) => p.ready).length;
     const here = this.loading >= 1 && !!this.arena?.everyoneHere;
-    const chip = (p: Player, text: string, of = s) => {
-      const li = document.createElement('li');
-      li.style.setProperty('--c', this.side(of, p));
-      li.classList.toggle('me', p.id === me?.id);
-      li.classList.toggle('rdy', p.ready);
-      li.classList.toggle('bot', isBot(p));
-      const name = document.createElement('span');
-      name.textContent = p.name;
-      const b = document.createElement('b');
-      b.textContent = text;
-      const seen = readLook(p.look);
-      if (seen && phase !== 'live' && phase !== 'count') li.append(badge(seen.rank));
-      li.append(name, b);
-      return li;
-    };
+    const chip = (p: Player, text: string, of = s) => this.chip(p, text, of);
     const solo = !!this.room.server.solo;
     const waiting = (alone: string) => (solo ? '' : s.players.length < 2 ? alone : ready ? t('readyCount', ready, s.players.length) : '');
     if (phase === 'lobby') {
       $('houseParty').classList.toggle('solo', solo);
+      this.offer($('partyGame'), s);
       $('partyTitle').textContent = this.daily ? `${t('daily')} ${dateText(this.daily.day)}` : t('openSolo');
       $('partyCode').textContent = s.code;
       const bots = s.players.filter(isBot).length;
@@ -764,21 +917,27 @@ export class Match {
       $('partyList').replaceChildren(...s.players.map((p) => chip(p, isBot(p) ? t('computer') : solo ? '' : !p.online ? t('offline') : p.ready ? t('ready') : p.title !== null ? titleOf(p) : p.id === me?.id ? t('thisPhone') : t('inRoom'))));
       const foe = s.players.length === 2 ? s.players.find((p) => p !== me) : undefined;
       const past = rivalOf(foe?.tag);
-      const rule = hunt ? t(solo ? 'soloHunt' : 'houseHunt') : past ? (past.last === 'lose' ? t('owe', past.name) : t('headLine', past.name, past.won, past.lost)) : `${t('partyRule')}${foe ? ` ${t('goalMore')}` : ''}`;
+      const rule = past ? (past.last === 'lose' ? t('owe', past.name) : t('headLine', past.name, past.won, past.lost)) : foe && s.next === 'free' ? t('goalMore') : '';
       const top = this.daily && best(this.daily.day);
       const goal = this.target ? t('dailyBeat', named(this.target), this.target.points) : top ? t('dailyBest', top.points) : '';
       $('partyNote').textContent = this.daily ? `${t('dailyRule', t(this.daily.weapon))}` : waiting(t('partyAlone')) || rule;
       $('partyGoal').textContent = goal;
       $('partyNote').classList.toggle('past', !!past && !ready);
-      $('partyMode').hidden = s.players.length < 3;
-      $('modeHunt').setAttribute('aria-pressed', String(!s.free));
-      $('modeFree').setAttribute('aria-pressed', String(s.free));
       const b = $<HTMLButtonElement>('partyReady');
       b.hidden = s.players.length < 2;
       b.disabled = !here && !me?.ready;
       b.textContent = t(solo ? 'start' : me?.ready ? 'notReady' : 'imReady');
     }
+    const card = inRound && !this.daily && (hunt || !!s.party || (!!s.game && s.game !== 'free'));
+    root.classList.toggle('intro', card && !hunt);
+    $('houseRound').textContent = inRound && s.party ? t('roundOf', s.party.round, s.party.of) : '';
     if (phase === 'count' || phase === 'live') {
+      if (card && !hunt && s.game) {
+        $('houseRole').className = '';
+        $('houseRoleTitle').textContent = t(`game_${s.game}`);
+        $('houseGoal').textContent = '';
+        $('houseRoleText').textContent = t(`rule_${s.game}`);
+      }
       const titan = hunt ? s.players.find((p) => p.role === 'titan') : undefined;
       if (titan) {
         $('houseTitanName').textContent = titan === me ? t('beTitan') : t('titanIs', titan.name);
@@ -800,9 +959,7 @@ export class Match {
         span.textContent = beat ? t('dailyBeat', named(beat), beat.points) : next ? t('dailyNext', next) : t('dailyFull');
       }
       $('houseOutTitle').textContent = t(me?.role === 'minion' ? 'turned' : 'outTitle');
-      // In a hunt health tells who needs help; otherwise eliminations are the score.
-      $('houseScore').replaceChildren(...(hunt ? s.players.filter((p) => p !== titan && p !== me).sort((a, b) => Number(b.role === 'hunter') - Number(a.role === 'hunter') || a.slot - b.slot) : [...s.players].sort((a, b) => b.elims - a.elims || a.slot - b.slot))
-        .map((p) => chip(p, hunt ? (p.health ? String(p.health) : '✕') : String(p.elims))));
+      this.scores(s);
     }
     if (phase === 'over' && this.ended) {
       const was = this.ended;
@@ -818,22 +975,30 @@ export class Match {
       const past = rivalOf(foe?.tag);
       $('endHead').hidden = !past;
       if (past) $('endHead').replaceChildren(t('head', past.name), ...tally(past.won, past.lost));
-      $('endList').replaceChildren(...[...was.players].sort((a, b) => Number(b === hunted) - Number(a === hunted) || b.elims - a.elims || b.hits - a.hits).map((p) => {
-        const li = chip(p, String(p.elims), was);
+      const night = last(was);
+      const party = was.party;
+      $('endPodium').hidden = !night;
+      const rest = night ? this.evening(was, mine) : null;
+      if (party) $('endWho').textContent = `${t('roundOf', party.round, party.of)}. ${$('endWho').textContent}`;
+      const order = rest ?? [...was.players].sort((a, b) => (party ? b.stars - a.stars || b.gain - a.gain : Number(b === hunted) - Number(a === hunted) || this.score(was, b) - this.score(was, a)) || b.hits - a.hits);
+      $('endList').replaceChildren(...order.map((p) => {
+        const li = chip(p, party ? `${p.stars} ★` : this.scoreText(was, p), was);
         const small = document.createElement('small');
-        small.textContent = t('vsLine', p.hits, accuracy(p));
+        const result = was.mode === 'hunt' ? '' : was.game === 'crown' ? `, ${t('crownFor', p.score)}` : `, ${t('elims')}: ${p.elims}`;
+        small.textContent = party ? `\u2066+${p.gain}\u2069 ★${result}` : t('vsLine', p.hits, accuracy(p));
         li.append(small);
         const now = s.players.find((q) => q.id === p.id);
         li.classList.toggle('rdy', !!now?.ready);
         return li;
       }));
+      this.offer($('endGame'), s, true);
       const loser = [...s.players, ...was.players].find((p) => p.title !== null);
-      $('endCrown').textContent = loser ? `${titleOf(loser)}: ${loser.name}` : '';
+      $('endCrown').textContent = loser && !night ? `${titleOf(loser)}: ${loser.name}` : '';
       if (this.daily && mine) this.dailyEnd(this.daily, mine);
       const b = $<HTMLButtonElement>('endReady');
       const alone = s.players.length < 2;
       b.disabled = !alone && !here && !me?.ready;
-      b.textContent = alone ? t('back') : !here ? t('nextHouse', Math.round(Math.min(0.99, this.loading) * 100)) : t(this.daily ? 'dailyAgain' : me?.ready ? 'cancel' : how === 'lose' && foe ? 'revenge' : 'rematch');
+      b.textContent = alone ? t('back') : !here ? t('nextHouse', Math.round(Math.min(0.99, this.loading) * 100)) : t(this.daily ? 'dailyAgain' : me?.ready ? 'cancel' : night && s.party ? 'againParty' : party && s.party ? 'nextRound' : how === 'lose' && foe ? 'revenge' : 'rematch');
       $('endNote').textContent = waiting(t('leftAll'));
     }
   }

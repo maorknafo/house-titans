@@ -15,7 +15,8 @@ import type { Match } from './house/match';
 import type { Walk } from './house/walk';
 import { firstLang, type Key, lang, setLang, t } from './i18n';
 import { logo } from './logo';
-import { css, identify, judge, learn, settle, type Tone } from './shirt';
+import { css, identify, judge, learn, settle, solid, type Tone } from './shirt';
+import { GRACE_MS, type Look, Tracker } from './tracker';
 import { resumeSound, setMuted, sfx, soundState, unlockSound } from './sound';
 import { type Pref, prefs, setPref } from './prefs';
 import { finish as earn } from './progress';
@@ -49,6 +50,7 @@ const SLOW_FRAME_S = 0.021;
 const calm = matchMedia('(prefers-reduced-motion: reduce)');
 
 const detector = new PersonDetector();
+const tracker = new Tracker();
 const room = new Room();
 const scanner = new Scanner();
 const fx = new Effects($<HTMLCanvasElement>('overlay'), video);
@@ -74,6 +76,7 @@ let cameraAllowed = false;
 /** The rival's shirt, learned before the match. Without it nothing counts as a hit. */
 let rival: { id: string; shirt: Tone } | null = null;
 let learning: Tone[] | null = null;
+let tries = 0;
 /** Whose shirt is being scanned, fixed at the tap. */
 let scanning: Player | undefined;
 let lockNote = '';
@@ -495,31 +498,41 @@ async function detectLoop(id: number) {
 // ---------- Who is under the crosshair ----------
 
 const LOOKS = 4;
+/** Looks a scan may take until that many are good. */
+const TRIES = 14;
 const LOCK_STORE = 'house-titans-lock';
 
 interface Aim { box: Box; who: 'enemy' | 'friend' | 'other' | 'unclear'; id: string | null }
 
-const badges = () => state!.players.flatMap((p) => (p.shirt ? [{ id: p.id, shirt: p.shirt }] : []));
+const badges = () => state!.players.flatMap((p) => (p.shirt ? [{ id: p.id, shirt: p.shirt, also: tracker.tones(p.id, p.shirt).slice(1) }] : []));
+
+/** Every look at the camera goes through here: who is who is decided over several of them. */
+function observe(seen: Seen) {
+  const { look } = seen;
+  const known = hunting() ? badges() : [];
+  const tones = !hunting() && locked() ? tracker.tones(rival!.id, rival!.shirt) : null;
+  tracker.update(seen.people, (person): Look => {
+    if (!look || (!tones && !known.length)) return { id: null, other: false, tone: null };
+    const box = onLook(person, seen);
+    const tone = solid(look, box);
+    if (!tones) {
+      const seenAs = identify(look, box, known.map(({ id, shirt }) => ({ id, shirt })));
+      return { ...seenAs, tone, like: seenAs.id ? null : identify(look, box, known).id };
+    }
+    const verdict = judge(look, box, tones[0]);
+    const like = verdict !== 'rival' && judge(look, box, ...tones) === 'rival' ? rival!.id : null;
+    return { id: verdict === 'rival' ? rival!.id : null, other: verdict === 'other', tone, like };
+  }, seen.at);
+}
 
 /** Null when nobody is there. Several people under the crosshair must all be the same answer, or it is unclear. */
 function aim(seen: Seen): Aim | null {
-  const there = under(seen.people, innerWidth / 2, innerHeight / 2);
-  if (!there.length) return null;
-  const box = there.reduce((m, b) => (b.score > m.score ? b : m));
-  const answer = (who: Aim['who'], id: string | null = null): Aim => ({ box, who, id });
-  if (!seen.look) return answer('unclear');
-  if (hunting()) {
-    const known = badges();
-    const found = there.map((b) => identify(seen.look!, onLook(b, seen), known));
-    const p = player(found[0].id);
-    if (!p) return answer(found.every((f) => f.other) ? 'other' : 'unclear');
-    // My own colour on someone else is not a player.
-    if (p.id === room.me || found.some((f) => f.id !== p.id)) return answer('unclear');
-    return answer(isEnemy(p) ? 'enemy' : 'friend', p.id);
-  }
-  if (!locked()) return answer('unclear');
-  const all = there.map((b) => judge(seen.look!, onLook(b, seen), rival!.shirt));
-  return all.every((w) => w === 'rival') ? answer('enemy', rival!.id) : answer(all.every((w) => w === 'other') ? 'other' : 'unclear');
+  const at = tracker.aim(innerWidth / 2, innerHeight / 2, seen.at, GRACE_MS);
+  if (!at) return null;
+  const p = player(at.id);
+  // My own colour on someone else is not a player.
+  if (!p || p.id === room.me) return { box: at.box, who: at.who === 'other' ? 'other' : 'unclear', id: null };
+  return { box: at.box, who: !hunting() || isEnemy(p) ? 'enemy' : 'friend', id: p.id };
 }
 
 /** Puts the armour on the Titan player, wherever they are in the picture. */
@@ -527,9 +540,8 @@ function dressTitan(seen: Seen) {
   if (!fx.armor) return;
   const titan = hunting() && (mode === 'live' || mode === 'count') ? state!.players.find((p) => p.role === 'titan') : undefined;
   let box: Box | null = null;
-  if (titan && titan.id !== room.me && seen.look) {
-    const known = badges();
-    const all = seen.people.filter((b) => identify(seen.look!, onLook(b, seen), known).id === titan.id);
+  if (titan && titan.id !== room.me) {
+    const all = tracker.find(titan.id);
     // Two people in the Titan's colour: no armour rather than a wrong one.
     if (all.length === 1) box = all[0];
   }
@@ -562,8 +574,8 @@ function study(seen: Seen) {
   const p = onLook({ x: innerWidth / 2, y: innerHeight / 2, w: 0, h: 0, score: 0 }, seen);
   const look = seen.look && target.length === 1 ? learn(seen.look, onLook(target[0], seen), p.x, p.y) : null;
   if (look) learning.push(look);
-  if (look && learning.length < LOOKS) return;
-  const shirt = look ? settle(learning) : null;
+  if (learning.length < LOOKS && ++tries < TRIES) return;
+  const shirt = learning.length >= LOOKS ? settle(learning, LOOKS - 1) : null;
   learning = null;
   lockNote = shirt ? '' : t('lockFail');
   if (hunting()) {
@@ -592,6 +604,7 @@ async function share(shirt: Tone) {
 
 function applyBoxes(seen: Seen) {
   boxes = seen.people;
+  observe(seen);
   study(seen);
   const now = performance.now();
   rate = rate * 0.8 + (1000 / Math.max(1, now - lastDetect)) * 0.2;
@@ -907,7 +920,9 @@ async function shoot() {
   let at: ReturnType<typeof aim>;
   try {
     // Effects never delay this: the hit is decided and sent as soon as detection answers.
-    at = aim(await seen);
+    const look = await seen;
+    observe(look);
+    at = aim(look);
   } catch (e) {
     if (id === session) fail(e);
     return;
@@ -1111,7 +1126,7 @@ let houseJob = 0;
 /** The house on show. Its number says everything about it, so a link shows friends the same one. */
 let houseNo = 0;
 /** The player asked for the computer, and the house is still on its way. */
-let wantSolo: false | 'solo' | 'daily' = false;
+let wantSolo: 'solo' | 'daily' | 'friends' | false = false;
 let dailyTarget: Target | null = null;
 /** The fight in the house, once the friends' code was loaded. */
 let match: Match | null = null;
@@ -1184,7 +1199,8 @@ async function openHouse(no = randomHouse(houseNo)) {
     } else if (wantSolo) {
       const kind = wantSolo;
       wantSolo = false;
-      await playSolo(kind);
+      if (kind === 'friends') $('housePlay').click();
+      else await playSolo(kind);
     }
   } catch (e) {
     if (job !== houseJob) return;
@@ -1205,7 +1221,11 @@ function closeHouse() {
   renderRivals();
   void openHangar();
 }
-$('openHouse').addEventListener('click', () => void openHouse());
+$('openHouse').addEventListener('click', () => {
+  if (busy) return;
+  wantSolo = 'friends';
+  void openHouse();
+});
 $('openSolo').addEventListener('click', () => {
   if (busy) return;
   wantSolo = 'solo';
@@ -1722,6 +1742,7 @@ for (const id of ['invite', 'partyInvite']) $(id).addEventListener('click', asyn
 });
 $('lockOn').addEventListener('click', () => {
   learning = [];
+  tries = 0;
   scanning = hunting() ? toScan() : undefined;
   lockNote = '';
   $<HTMLButtonElement>('lockOn').disabled = true;

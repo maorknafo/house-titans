@@ -264,7 +264,7 @@ export class Bot {
         this.seen.delete(id);
         continue;
       }
-      const score = Math.hypot(k.x - body.x, k.z - body.z) + (k.clear ? 0 : 12) + (this.crew.isSafe(p) ? 5 : 0) - (id === last ? 1.2 : 0);
+      const score = Math.hypot(k.x - body.x, k.z - body.z) + (k.clear ? 0 : 12) + (this.crew.isSafe(p) ? 5 : 0) - (id === s.crown ? 5 : 0) - (id === last ? 1.2 : 0);
       if (score < best) [best, this.foe] = [score, id];
     }
   }
@@ -280,10 +280,13 @@ export class Bot {
     let near = Infinity;
     let prize: Spot | null = null;
     for (const p of this.crew.lying(me, s)) {
-      const d = Math.hypot(p.x - body.x, p.z - body.z) * (p.kind === 'health' ? (me.health > me.full * 0.6 ? 9 : 0.5) : p.kind === 'gold' ? 0.5 : 1);
+      const d = Math.hypot(p.x - body.x, p.z - body.z) * (p.kind === 'health' ? (me.health > me.full * 0.6 ? 9 : 0.5) : p.kind === 'crown' ? 0.2 : p.kind === 'gold' ? 0.5 : 1);
       if (d < near && random() < SKILL[this.crew.level].wits + 0.25) [near, prize] = [d, p];
     }
     if (prize && near < 14) return { x: prize.x, z: prize.z };
+    // Everyone sees who wears the crown.
+    const king = s.crown && s.crown !== this.id ? this.crew.where(s.crown) : null;
+    if (king && random() < 0.7) return paths.somewhere(paths.roomOf(king), random);
     // Nobody for a long time: a feeling of where the noise might be, so that a round never falls asleep.
     if (now - this.met > SKILL[this.crew.level].hint) {
       this.met = now;
@@ -314,7 +317,7 @@ export class Bot {
       this.look(now, me, s);
     }
     const foe = fighting ? this.seen.get(this.foe) : undefined;
-    const kind = me.role === 'titan' && s.mode === 'hunt' ? 'siege' : this.weapon;
+    const kind = me.role === 'titan' && s.mode === 'hunt' ? 'siege' : me.weapon;
     // Badly hurt: some run for cover, once.
     if (me.health > me.full * 0.4) this.hurt = false;
     else if (fighting && foe?.clear && !this.hurt) {

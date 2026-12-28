@@ -7,7 +7,7 @@ const WORKER_START_MS = 45_000;
 const LOOK_WIDTH = 128;
 
 /** People in screen pixels, with a tiny in-memory copy of the same frame. */
-export interface Seen { people: Box[]; look: ImageData | null; region: Rect }
+export interface Seen { people: Box[]; look: ImageData | null; region: Rect; /** When the picture was taken. */ at: number }
 export const onLook = (b: Box, { region, look }: Seen): Box => {
   const k = (look?.width ?? 0) / region.w;
   return { x: (b.x - region.x) * k, y: (b.y - region.y) * k, w: b.w * k, h: b.h * k, score: b.score };
@@ -87,7 +87,8 @@ export class PersonDetector {
   /** Captures the current video frame immediately and resolves with the people in it, in screen pixels. */
   async detect(video: HTMLVideoElement, vw: number, vh: number): Promise<Seen> {
     const region = screenRegion(vw, vh);
-    if (video.readyState < 2 || !video.videoWidth) return { people: [], look: null, region };
+    const at = performance.now();
+    if (video.readyState < 2 || !video.videoWidth) return { people: [], look: null, region, at };
     const src = toVideo(region, vw, vh, video.videoWidth, video.videoHeight);
     const height = Math.round((INPUT_WIDTH * region.h) / region.w);
     if (this.canvas.width !== INPUT_WIDTH || this.canvas.height !== height) {
@@ -117,6 +118,6 @@ export class PersonDetector {
     }
     const k = region.w / INPUT_WIDTH;
     const people = boxes.map((b) => ({ x: region.x + b.x * k, y: region.y + b.y * k, w: b.w * k, h: b.h * k, score: b.score }));
-    return { people, look, region };
+    return { people, look, region, at };
   }
 }

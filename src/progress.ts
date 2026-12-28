@@ -37,8 +37,10 @@ export interface Feats {
   won: boolean; elims: number; hits: number; points: number;
   hunt: boolean; friends: boolean; stars: number; weapon: OwnWeapon | null;
   gold: number; powers: number; dark: number; rush: number; row: number;
+  /** Seconds with the crown, and evenings played to the end. */
+  crown: number; party: number;
 }
-export const FEATS: Feats = { won: false, elims: 0, hits: 0, points: 0, hunt: false, friends: false, stars: 0, weapon: null, gold: 0, powers: 0, dark: 0, rush: 0, row: 0 };
+export const FEATS: Feats = { won: false, elims: 0, hits: 0, points: 0, hunt: false, friends: false, stars: 0, weapon: null, gold: 0, powers: 0, dark: 0, rush: 0, row: 0, crown: 0, party: 0 };
 
 interface Mission { goal: number; xp: number; count: (f: Feats) => number; /** The best of one round counts, not the sum. */ best?: true }
 export const MISSIONS = {
@@ -57,8 +59,10 @@ export const MISSIONS = {
   hunt: { goal: 1, xp: 80, count: (f) => Number(f.hunt) },
   daily: { goal: 1, xp: 80, count: (f) => Number(f.stars > 0) },
   friend: { goal: 1, xp: 120, count: (f) => Number(f.friends) },
+  crown: { goal: 30, xp: 100, count: (f) => f.crown },
+  party: { goal: 1, xp: 150, count: (f) => f.party },
 } satisfies Record<string, Mission> as Record<MissionId, Mission>;
-export type MissionId = 'hits' | 'outs' | 'rounds' | 'wins' | 'gold' | 'powers' | 'dark' | 'rush' | 'row' | 'pulse' | 'plasma' | 'rail' | 'hunt' | 'daily' | 'friend';
+export type MissionId = 'hits' | 'outs' | 'rounds' | 'wins' | 'gold' | 'powers' | 'dark' | 'rush' | 'row' | 'pulse' | 'plasma' | 'rail' | 'hunt' | 'daily' | 'friend' | 'crown' | 'party';
 const ARMS: MissionId[] = ['pulse', 'plasma', 'rail'];
 const IDS = Object.keys(MISSIONS) as MissionId[];
 export const SLOTS = 3;

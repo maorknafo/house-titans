@@ -352,7 +352,7 @@ select{flex:1;min-width:0;height:56px;border:0;border-radius:0;color:var(--text)
 #houseTitan,#houseRole{display:none}#house.hunt #houseTitan{display:block;max-width:300px;margin-top:6px;padding:5px 10px 8px;background:#0b1215c4}
 #houseTitan p{display:flex;justify-content:space-between;gap:10px;margin:0 0 4px;font:800 16px/1.2 Titan,sans-serif;color:var(--text)}#houseTitan p+span{display:block;height:10px;background:#0b1215}#houseTitan i{display:block;height:100%;background:var(--signal);transform-origin:100% 50%;transition:transform .25s var(--out)}[dir=ltr] #houseTitan i{transform-origin:0 50%}
 #house.titan #houseLife i{background:var(--signal)}
-#house.hunt[data-phase=count]:not(.loading)>#houseRole{display:block}#house.hunt[data-phase=count] #houseAim{visibility:hidden}
+#house:is(.hunt,.intro)[data-phase=count]:not(.loading)>#houseRole{display:block}#house:is(.hunt,.intro)[data-phase=count] #houseAim{visibility:hidden}
 #houseRole{position:absolute;inset:44% 0 auto;width:min(86vw,350px);margin:auto;padding:54px 22px 20px;text-align:center;pointer-events:none;color:#141d20;background:linear-gradient(100deg,var(--bone-lit),var(--bone) 40%,#cfc8b4);clip-path:polygon(50% 0,100% 26%,100% calc(100% - 14px),calc(100% - 14px) 100%,14px 100%,0 calc(100% - 14px),0 26%);animation:drop .5s var(--out)}#houseRole.titan{background:linear-gradient(100deg,#ff9a62,var(--signal) 55%,#c4460f)}
 #houseRole h2{font-size:34px;text-wrap:balance}#houseRole p{margin:6px 0 0;font:600 17px/1.35 Titan,sans-serif;text-wrap:balance}
 #houseBig.long{font-size:54px}
@@ -373,7 +373,7 @@ select{flex:1;min-width:0;height:56px;border:0;border-radius:0;color:var(--text)
 #house.rush #houseClock{color:var(--signal);animation:rush .5s infinite alternate ease-in-out}@keyframes rush{to{transform:scale(1.1)}}
 @media(prefers-reduced-motion:reduce){#house.rush #houseClock{animation:none}}
 /* The challenge of the day */
-#house.daily :is(#partyBots,#partyLevel,#partyMode,#partyList,#partyWeapon,#endWeapon,#endList,#houseScore,#houseNext){display:none}
+#house.daily :is(#partyBots,#partyLevel,#partyGame,#endGame,#partyList,#partyWeapon,#endWeapon,#endList,#houseScore,#houseNext){display:none}
 :is(#housePoints,#endStars,#endShare){display:none}#partyGoal{margin:8px 0 0;font:800 21px/1.25 Titan,sans-serif;color:var(--signal)}#partyGoal:empty{display:none}#house.daily #endNote{display:none}#house.daily #endReady{margin-top:14px}
 #house.daily #housePoints{display:flex;align-items:baseline;gap:8px;margin:4px 0 0;color:var(--text);text-shadow:0 1px 4px #000c;font:700 16px/1.2 Titan,sans-serif}#housePoints b{display:inline-block;font-size:30px;font-weight:900;color:var(--signal)}
 #house.daily #partyNote{font-size:17px;color:var(--text)}
@@ -418,3 +418,24 @@ select{flex:1;min-width:0;height:56px;border:0;border-radius:0;color:var(--text)
 #weaponSheet #armory{height:26dvh}#weaponSheet #picker button{min-height:66px}#house.daily #endStars{margin:6px 0 2px}#house.daily #endReady{margin-top:6px}}
 @media(orientation:landscape) and (max-height:500px){#house[data-phase=over]>#houseEnd{display:grid;grid-template-columns:1fr 1fr;gap:0 28px;align-content:start;padding-inline:max(24px,calc(50vw - 380px))}#houseEnd>div{margin:auto 0!important;min-width:0}#endTitle{font-size:34px}#weaponSheet #armory{height:min(76dvh,300px)}#weaponSheet #picker button{min-height:58px}#weaponSheet .fine{margin:0 0 6px}}
 #results footer{z-index:1;background:linear-gradient(transparent,#0b1215 22px)}#gain{margin-bottom:4px}
+
+/* Games of a random house, and an evening of them */
+.game{display:grid;gap:2px;width:100%;min-height:58px;padding:8px 14px 9px;text-align:start;color:var(--text);background:#4d646c80;border:0;border-inline-start:5px solid var(--bone)}.game[hidden]{display:none}.game b{font:800 20px/1.2 Titan,sans-serif}.game span{font:500 15px/1.3 Titan,sans-serif;color:var(--dim)}
+#partyGame,#endGame{margin-top:10px}.game:not(:disabled):is(#partyGame,#endGame) b::after{content:"";display:inline-block;width:8px;height:8px;margin-inline-start:10px;border:solid;border-width:0 3px 3px 0;transform:translateY(-3px) rotate(45deg)}
+#gameList{display:grid;gap:6px;margin-top:14px}#gameList .game:disabled{opacity:.5}#gameList [aria-pressed=true]{color:#141d20;background:var(--bone);border-color:var(--signal)}#gameList [aria-pressed=true] span{color:#33434a}#game_party{padding-block:14px 15px;border-color:var(--signal)}#game_party b{font-size:27px;font-weight:900}
+#houseScore .king{box-shadow:inset 0 0 0 2px #ffc02e}#houseScore .king b{color:#ffc02e}
+#houseRole #houseRound{margin:0 0 4px;font-weight:800;font-size:17px;color:#b9430f}#houseRole #houseRound:empty{display:none}
+#endPodium{display:grid;grid-template-columns:repeat(3,1fr);align-items:end;gap:6px;margin:22px 0 0;padding:0;list-style:none}#endPodium[hidden]{display:none}#endPodium li{display:grid;justify-items:center;min-width:0;text-align:center}#endPodium li:nth-child(1){order:2}#endPodium li:nth-child(2){order:1}#endPodium li:nth-child(3){order:3}
+#endPodium span{max-width:100%;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;font:800 20px/1.3 Titan,sans-serif}#endPodium small{margin-bottom:8px;font-size:15px;color:var(--dim)}#endPodium b{display:grid;place-items:center;width:100%;height:58px;font:900 40px/1 Titan,sans-serif;color:#141d20;background:linear-gradient(#0000 6px,#0b121526 6px),var(--bone);border-top:7px solid var(--c);transform-origin:50% 100%;animation:step .5s .5s var(--out) backwards}#endPodium .p1 b{height:138px;font-size:72px;background:linear-gradient(#0000 6px,#0b121526 6px),#ffc02e;animation-delay:1.1s}#endPodium .p2 b{height:92px;font-size:52px;animation-delay:.8s}#endPodium .me span{color:var(--signal)}@keyframes step{from{transform:scaleY(0)}}
+#houseEnd.night #endTitle{font-size:46px;text-wrap:balance}
+@media(prefers-reduced-motion:reduce){#endPodium b{animation:none}}
+@media(max-height:700px){#endPodium{margin-top:12px}#endPodium .p1 b{height:96px}#endPodium .p2 b{height:68px}#endPodium b{height:46px}#houseEnd.night #endTitle{font-size:36px}#endGame,#partyGame{margin-top:7px;min-height:50px;padding-block:5px}.game:is(#endGame,#partyGame) span{font-size:14px}}
+@media(orientation:landscape) and (max-height:500px){#gameSheet{max-width:720px}#gameList{grid-template-columns:1fr 1fr}#game_party{grid-column:span 2}#endPodium .p1 b{height:80px}#endPodium .p2 b{height:58px}#endPodium b{height:40px}}
+
+/* Home: what needs the camera, and what does not */
+#play{display:grid;align-content:center;justify-items:center;gap:5px}#play b{font-weight:900;font-size:36px;line-height:1}#play small{font:600 15px/1.2 Titan,sans-serif;text-wrap:balance}
+#virtual{margin-top:8px;padding:9px 10px 10px;background:#0b1215b3}#virtual h2{margin:0 2px 8px;font:500 15px/1.3 Titan,sans-serif;color:var(--dim)}#virtual h2 b{margin-inline-end:6px;font-weight:800;font-size:19px;color:var(--text)}
+#virtual div{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}#virtual .second{min-width:0;min-height:50px;padding:0 4px;font-size:17px;line-height:1.1}#openDaily{flex-direction:column;gap:1px!important}#openJoin{width:100%;min-height:46px;margin-top:8px;font-size:18px}
+.game{grid-template-columns:auto 1fr;column-gap:13px;align-items:center}.game svg{grid-area:1/1/3/2;width:32px;fill:none;stroke:var(--bone);stroke-width:2;stroke-linejoin:round;stroke-linecap:round}.game b,.game span{grid-column:2}#gameList [aria-pressed=true] svg{stroke:#141d20}#game_party svg{width:38px;stroke:var(--signal)}
+#houseGoal{max-width:250px;margin:3px 0 0;font:700 15px/1.25 Titan,sans-serif;color:var(--text);text-shadow:0 1px 3px #000}#houseGoal:empty{display:none}
+@media(max-height:700px){#play b{font-size:30px}#play small{font-size:14px}#virtual{padding:6px 8px 8px}#virtual h2{margin-bottom:5px}#virtual .second{min-height:44px;font-size:16px}#openJoin{min-height:42px;margin-top:6px}}

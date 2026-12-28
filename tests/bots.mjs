@@ -13,7 +13,7 @@ const dice = (seed) => () => ((seed = (seed * 16807) % 2147483647) / 2147483647)
 const turn = () => new Promise((r) => setImmediate(r));
 
 /** One round. `levels` are the crews, each on one phone; returns what happened. */
-export async function play(seed, crews, free) {
+export async function play(seed, crews, free, game = null) {
   let clock = 1000;
   const random = dice(seed * 7919 + 1);
   const ref = new Referee(() => clock, random);
@@ -36,6 +36,7 @@ export async function play(seed, crews, free) {
     c.enter(plan);
   }
   await rpc('set_free', { ...auth, p_free: free });
+  if (game) await rpc('set_game', { ...auth, p_game: game });
   // The host only opened the door.
   await rpc('leave_room', auth);
   let still = 0; let steps = 0; const quiet = []; let last = 0;
@@ -66,9 +67,9 @@ export async function play(seed, crews, free) {
 
 const sum = (l, f) => l.reduce((a, x) => a + f(x), 0);
 const mean = (l, f) => +(sum(l, f) / l.length).toFixed(2);
-async function many(name, crews, free, n = N) {
+async function many(name, crews, free, n = N, game = null) {
   const t = Date.now(); const r = [];
-  for (let i = 0; i < n; i++) r.push(await play(i + 1 + name.length * 100, crews, free));
+  for (let i = 0; i < n; i++) r.push(await play(i + 1 + name.length * 100, crews, free, game));
   const refused = {}; for (const x of r) for (const k in x.refused) refused[k] = (refused[k] ?? 0) + x.refused[k];
   console.log(name.padEnd(22), JSON.stringify({ seconds: mean(r, (x) => x.seconds), shots: mean(r, (x) => x.shots), hits: mean(r, (x) => x.hits), outs: mean(r, (x) => x.outs), longestQuiet: mean(r, (x) => x.gap), still: sum(r, (x) => x.still), titanWins: free ? undefined : r.filter((x) => x.side === 'titan').length + '/' + n, refused, ms: Math.round((Date.now() - t) / n) }));
   return r;
@@ -79,6 +80,8 @@ for (const level of ['easy', 'normal', 'hard']) {
   out[level] = await many(`everyone x4 ${level}`, [[level, 4]], true);
   for (const n of [3, 5]) hunts.push(...await many(`hunt x${n} ${level}`, [[level, n]], false, N * 2));
 }
+const games = {};
+for (const game of ['crown', 'one', 'arms', 'dark']) games[game] = await many(`${game} x4`, [['normal', 4]], true, N, game);
 const mixed = await many('easy against hard', [['easy', 1], ['hard', 1]], true);
 const score = (x, c) => sum(x.state.players.filter((p) => x.crewOf(p.id) === c), (p) => p.elims);
 const [weak, strong] = [0, 1].map((c) => sum(mixed, (x) => score(x, c)));
@@ -86,7 +89,10 @@ const arms = {};
 for (const l of ['easy', 'normal', 'hard']) for (const x of out[l]) for (const p of x.state.players) (arms[p.weapon] ??= []).push(p);
 for (const w in arms) console.log(w, 'outs', mean(arms[w], (p) => p.elims), 'accuracy', +(sum(arms[w], (p) => p.hits) / sum(arms[w], (p) => p.shots)).toFixed(2));
 const ok = (v, n) => { console.log(v ? 'PASS' : 'FAIL', n); if (!v) process.exitCode = 1; };
-const every = [...Object.values(out).flat(), ...hunts, ...mixed];
+ok(games.crown.every((x) => x.state.players.reduce((a, p) => a + p.score, 0) > 90), 'somebody wears the crown most of the time: ' + games.crown.map((x) => x.state.players.map((p) => p.score).join('/')).join(' '));
+ok(games.arms.filter((x) => x.seconds < 179).length >= games.arms.length / 2, 'most races are finished: ' + games.arms.map((x) => Math.round(x.seconds)).join(' '));
+ok(games.dark.every((x) => x.outs > 2), 'they find each other in the dark');
+const every = [...Object.values(games).flat(), ...Object.values(out).flat(), ...hunts, ...mixed];
 ok(sum(every, (x) => x.still) <= every.length * 0.05, `nobody gets stuck: ${sum(every, (x) => x.still)} in ${every.length} rounds`);
 ok(Math.max(...Object.values(out).flat().map((x) => x.gap)) < 45, 'no round falls asleep');
 ok(mean(out.easy, (x) => x.outs) < mean(out.normal, (x) => x.outs) && mean(out.normal, (x) => x.outs) < mean(out.hard, (x) => x.outs), 'each level is stronger than the one before');

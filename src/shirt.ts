@@ -37,7 +37,8 @@ export function apart(p: Tone, ref: Tone) {
   const weight = Math.hypot(ref[0], ref[1]) < NEUTRAL ? 0.45 : 0.18;
   return Math.hypot(p[0] - ref[0], p[1] - ref[1], (p[2] - ref[2]) * weight);
 }
-const share = (px: Tone[], ref: Tone) => (px.length ? px.filter((p) => apart(p, ref) < SAME).length / px.length : 0);
+const nearest = (p: Tone, refs: Tone[]) => Math.min(...refs.map((r) => apart(p, r)));
+const share = (px: Tone[], ...refs: Tone[]) => (px.length ? px.filter((p) => nearest(p, refs) < SAME).length / px.length : 0);
 const middle = (px: Tone[]): Tone => [0, 1, 2].map((i) => px.map((p) => p[i]).sort((a, b) => a - b)[px.length >> 1]) as Tone;
 
 /** Body width without spread arms. */
@@ -64,23 +65,33 @@ function chest(img: ImageData, b: Box): Tone[][] {
   return rows.map((at) => pixels(img, { x: b.x + b.w / 2 - w / 2, y: b.y + b.h * at - h / 2, w, h }));
 }
 
-/** Colour under the crosshair, or null when it is not one solid colour. Box and point are in image pixels. */
+/** The colour of the chest, when it is one solid colour. */
+export function solid(img: ImageData, b: Box): Tone | null {
+  for (const px of chest(img, b)) {
+    const ref = middle(px);
+    if (px.length && share(px, ref) >= SOLID) return ref;
+  }
+  return null;
+}
+
+/** Colour under the crosshair, or of the chest when a print or a fold is there. Null when neither is one solid colour. Box and point are in image pixels. */
 export function learn(img: ImageData, b: Box, x: number, y: number): Tone | null {
   const s = Math.max(4, girth(b) * 0.24);
   const px = pixels(img, { x: x - s / 2, y: y - s / 2, w: s, h: s });
   const ref = middle(px);
-  return share(px, ref) >= SOLID ? ref : null;
+  return px.length && share(px, ref) >= SOLID ? ref : solid(img, b);
 }
 
-/** Joins several looks. They must agree with each other. */
-export function settle(looks: Tone[]): Tone | null {
+/** Joins several looks. Most of them must agree with each other. */
+export function settle(looks: Tone[], need = looks.length): Tone | null {
   const ref = middle(looks);
-  return looks.every((l) => apart(l, ref) < SAME) ? ref : null;
+  const good = looks.filter((l) => apart(l, ref) < SAME);
+  return good.length >= need ? middle(good) : null;
 }
 
-/** Compares the chest area of a detected person with the rival's shirt. */
-export function judge(img: ImageData, b: Box, ref: Tone): Verdict {
-  const best = Math.max(...chest(img, b).map((patch) => share(patch, ref)));
+/** Compares the chest area of a detected person with the rival's shirt, as it looks in one light or in several. */
+export function judge(img: ImageData, b: Box, ...refs: Tone[]): Verdict {
+  const best = Math.max(...chest(img, b).map((patch) => share(patch, ...refs)));
   return best >= SURE ? 'rival' : best <= NOT ? 'other' : 'unclear';
 }
 
@@ -91,7 +102,7 @@ export function css([u, v, light]: Tone) {
 }
 
 /** A player's known shirt. */
-export interface Badge { id: string; shirt: Tone }
+export interface Badge { id: string; shirt: Tone; /** The same shirt in other light. */ also?: Tone[] }
 /** Votes reach a little further than SAME, because each phone sees colour slightly differently. */
 const REACH = 21;
 const RUNNER_UP = 0.15;
@@ -105,7 +116,7 @@ export function identify(img: ImageData, b: Box, badges: Badge[]): { id: string 
       let near = REACH;
       let who = -1;
       badges.forEach((g, i) => {
-        const d = apart(p, g.shirt);
+        const d = nearest(p, [g.shirt, ...(g.also ?? [])]);
         if (d < near) [near, who] = [d, i];
       });
       if (who >= 0) votes[who]++;

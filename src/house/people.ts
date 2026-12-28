@@ -93,6 +93,7 @@ export class Person {
   private since = 9000;
   private readonly hands: Record<'L' | 'R', { grip: THREE.Quaternion }> = { L: { grip: new THREE.Quaternion() }, R: { grip: new THREE.Quaternion() } };
 
+  private hat: THREE.Object3D | null = null;
   /** Where armour sits on each bone, learned while the person stands as they were made. */
   private readonly slots = new Map<Slot, { bone: THREE.Object3D; at: THREE.Matrix4 }>();
   private worn: Wear = 'none';
@@ -214,6 +215,21 @@ export class Person {
     gun.scale.setScalar(GUN);
     this.root.add(gun);
     if (this.ready) this.dressAll(gun, this.gunTrash);
+  }
+
+  /** Something to wear on top of the head. */
+  top(what: THREE.Object3D | null) {
+    this.hat?.removeFromParent();
+    this.hat = null;
+    if (!what || !this.ready) return;
+    const { bone, at } = this.slots.get('head')!;
+    const g = new THREE.Group();
+    g.matrixAutoUpdate = false;
+    g.matrix.copy(at);
+    what.position.set(0, 0.048, 0.008);
+    what.rotation.x = -0.1;
+    g.add(what);
+    bone.add((this.hat = g));
   }
 
   /** Puts armour on, or takes it off. */

@@ -86,3 +86,11 @@ Three powers lie about in the house (health, double damage, shield, speed); walk
 ### Ranks and missions
 
 Every finished round pays points, also a lost one; three small missions at a time pay more, and any of them can be swapped for free. Twelve ranks open colours for the weapon and its shots. Nothing here makes a player stronger, nothing is lost by staying away, and all of it is kept on the phone (`src/progress.ts`, screens in `src/ranks.ts`). The server only shows the rank and colours to the room (`supabase/migrations/011_look.sql`). Checks: `node tests/progress.mjs`, `tests/ranks.cjs`.
+
+### Games and game night
+
+A random house has six games: free for all, the crown, one hit, weapon race, in the dark and Titan Hunt. A game night plays five short ones in a row, with a table of stars and a podium. The server decides everything (`supabase/migrations/012_games.sql`), and the referee on the phone does the same. Checks: `node tests/games.mjs` compares the two, `tests/games.cjs` plays them on the screen, and `node tests/bots.mjs` lets computer players play each one.
+
+### Who is under the crosshair
+
+With the camera, `src/tracker.ts` follows people from one look to the next. Someone who showed the scanned shirt keeps the name through a blurred or dark look, the colour is learned again in other light, and a tap that shakes the phone may count for the look a moment earlier. Someone else, or a clear miss, never counts. Checks: `node tests/tracker.mjs`, `node tests/shirt.mjs`.

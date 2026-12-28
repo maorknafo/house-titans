@@ -33,7 +33,7 @@ const T0=Date.now();const ok=(v,n)=>{console.log(v?'PASS':'FAIL',n,process.env.T
  }
  if(!part||part==='hunt'){
  const A=await open('Alma',BASE+'#h=900');await A.evaluate(()=>localStorage.setItem('house-titans-solo','{"count":2,"level":"easy"}'));await wait(A,()=>window.__walk?.body);await A.tap('#houseSolo');await ready(A);
- await A.tap('#modeHunt');await wait(A,()=>document.getElementById('modeHunt').getAttribute('aria-pressed')==='true');await A.tap('#partyReady');await wait(A,()=>document.getElementById('house').classList.contains('hunt'));await phase(A,'live');ok(await A.isVisible('#houseTitan'),'a Titan Hunt against the computer');
+ await A.tap('#partyGame');await A.tap('#game_hunt');await wait(A,()=>/ציד/.test(document.getElementById('partyGame').textContent));await A.tap('#partyReady');await wait(A,()=>document.getElementById('house').classList.contains('hunt'));await phase(A,'live');ok(await A.isVisible('#houseTitan'),'a Titan Hunt against the computer');
  const no=await A.evaluate(()=>window.__walk.world.layout.no);await A.evaluate(()=>{window.__match.room.server.end=performance.now()+300});await phase(A,'over');await wait(A,n=>window.__walk?.body&&window.__walk.world.layout.no!==n&&!document.getElementById('endReady').disabled,no);await A.tap('#endReady');await phase(A,'live');ok(true,'and again in another house');await A.context().close();
  }
  if(!part||part==='friends'||part==='next'){
@@ -42,7 +42,7 @@ const T0=Date.now();const ok=(v,n)=>{console.log(v?'PASS':'FAIL',n,process.env.T
  await A.tap('#botMore');await wait(A,()=>document.querySelectorAll('#partyList li').length===2);
  const B=await open('Bar',BASE+'#r='+code);await B.tap('#join');for(const p of [A,B])await wait(p,()=>document.querySelectorAll('#partyList li').length===3&&window.__walk?.arena?.guests.size===2&&window.__walk.arena.everyoneHere);
  ok((await list(B)).filter(t=>/מחשב/.test(t)).length===1&&await B.isDisabled('#botLess'),'a friend sees the computer player, and only its phone can send it away');
- ok(await A.getAttribute('#modeHunt','aria-pressed')==='true','with it there are enough for a Titan Hunt');await A.tap('#modeFree');await wait(B,()=>document.getElementById('modeFree').getAttribute('aria-pressed')==='true');
+ ok(/ציד/.test(await A.textContent('#partyGame')),'with it there are enough for a Titan Hunt');await A.tap('#partyGame');await A.tap('#game_free');await wait(B,()=>/לעצמו/.test(document.getElementById('partyGame').textContent));
  for(const p of [A,B])await ready(p);await A.tap('#level_hard');for(const p of [A,B])await p.tap('#partyReady');await Promise.all([A,B].map(p=>phase(p,'live')));
  const bot=(await db.query("select id from game.players where room=$1 and tag::text like 'b0700000%'",[code])).rows[0].id;
  if(part!=='next'){

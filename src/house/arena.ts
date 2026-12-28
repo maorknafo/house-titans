@@ -10,7 +10,7 @@ import type { Link, Place } from './link';
 import { Marks } from './marks';
 import { COLORS, PEOPLE, Person } from './people';
 import { Shadow } from './shadow';
-import { Powers } from './powers';
+import { Crown, pin, Powers } from './powers';
 import { figure, meets, Sight } from './sight';
 import type { Walk } from './walk';
 
@@ -112,6 +112,8 @@ export class Arena {
   private spark = 0;
   private readonly marks: Marks;
   readonly powers: Powers;
+  /** Who wears the crown, on their head and as a sign through the walls. */
+  private king: { id: string; crown: Crown; pin: THREE.Sprite } | null = null;
   private readonly ray = new THREE.Raycaster();
   private frames = 0;
   private closed = false;
@@ -194,6 +196,23 @@ export class Arena {
       // Hunters see each other's names through the walls.
       (g.tag.sprite.material as THREE.SpriteMaterial).depthTest = !g.ally;
     }
+    this.crown(s.crown ?? null);
+  }
+
+  private crown(id: string | null) {
+    if (this.king?.id === id) return;
+    if (this.king) {
+      this.king.crown.dispose();
+      this.king.pin.removeFromParent();
+      this.king.pin.material.map?.dispose();
+      this.king.pin.material.dispose();
+      this.king = null;
+    }
+    const g = id ? this.guests.get(id) : null;
+    if (!g?.ready) return;
+    this.king = { id: id!, crown: new Crown(), pin: pin('crown') };
+    g.person.top(this.king.crown.root);
+    this.walk.world.scene.add(this.king.pin);
   }
 
   private outfit(g: Guest) {
@@ -406,6 +425,13 @@ export class Arena {
       g.tag.sprite.scale.set(s * 1.7, s * 0.51, 1);
       g.tag.sprite.position.set(g.at.x, (g.wear === 'titan' ? 2.16 : 1.93) + s * 0.2, g.at.z);
     }
+    const king = this.king && this.guests.get(this.king.id);
+    if (king) {
+      const sign = this.king!.pin;
+      sign.visible = !!king.at;
+      if (king.at) sign.position.set(king.at.x, 2.32 + clamp(this.eye.distanceTo(king.person.root.position) * 0.04, 0.05, 0.3), king.at.z);
+      sign.scale.setScalar(0.085 * (1 + 0.08 * Math.sin(now / 220)));
+    }
     this.frames++;
     this.marks.frame(dt);
     this.powers.frame(now, this.eye);
@@ -451,6 +477,7 @@ export class Arena {
 
   dispose() {
     this.closed = true;
+    this.crown(null);
     this.marks.dispose();
     this.powers.dispose();
     for (const g of this.guests.values()) {

@@ -5,7 +5,7 @@ const ok=(v,n)=>{console.log(v?'PASS':'FAIL',n);if(!v)process.exitCode=1};
  const x=await b.newContext({viewport:{width:390,height:700},hasTouch:true,isMobile:true,locale:'he-IL',reducedMotion:'reduce'});const p=await x.newPage();const err=[],out=[];
  p.on('pageerror',e=>err.push(e.message));p.on('console',m=>m.type()==='error'&&err.push(m.text()));p.on('request',r=>!r.url().startsWith(BASE)&&!/^(data|blob):/.test(r.url())&&out.push(r.url()));
  await p.addInitScript(()=>{window.__house=1});await p.goto(BASE);await p.waitForSelector('#boot.done',{state:'attached'});
- await p.tap('#openHouse');await p.waitForFunction(()=>!document.getElementById('house').classList.contains('loading'),null,{timeout:80000});ok(true,'the house loads');
+ await p.goto('about:blank');await p.goto(BASE+'#h=900');await p.waitForFunction(()=>!document.getElementById('house').classList.contains('loading'),null,{timeout:80000});ok(true,'the house loads');
  ok(await p.isVisible('#houseHint'),'the controls are explained');
  const at=()=>p.evaluate(()=>{const {x,z,yaw,pitch}=window.__walk.body;return{x,z,yaw,pitch}});
  const cdp=await x.newCDPSession(p);const touch=(type,pts)=>cdp.send('Input.dispatchTouchEvent',{type,touchPoints:pts});

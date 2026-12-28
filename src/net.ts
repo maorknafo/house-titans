@@ -27,9 +27,16 @@ export interface Player {
   boost: Boost | null; boostIn: number;
   /** Rank and colours, as `look` in progress.ts. Computer players have none. */
   look?: number | null;
+  /** What decides the round: rivals taken out, or seconds with the crown. */
+  score: number;
+  /** The table of an evening, and what the last round added to it. */
+  stars: number; gain: number;
 }
+/** The games of a random house. `party` is an evening of five of them. */
+export const GAMES = ['free', 'crown', 'one', 'arms', 'dark', 'hunt'] as const;
+export type Game = (typeof GAMES)[number];
 export type Boost = 'double' | 'shield' | 'fast' | 'gold';
-export type PowerKind = Boost | 'health' | 'dark';
+export type PowerKind = Boost | 'health' | 'dark' | 'crown';
 /** Something lying in the house, or a power cut (`dark`, without a place). `closesIn` null: it waits. */
 export interface Power { n: number; kind: PowerKind; x: number | null; z: number | null; opensIn: number; closesIn: number | null }
 export type Prize = 'health' | 'charge';
@@ -40,6 +47,12 @@ export interface RoomState {
   house: number | null;
   /** In a random house, three or more may fight everyone for themselves. */
   free: boolean;
+  /** Being played, or played last; and what comes next. */
+  game: Game | null; next: Game | null;
+  /** Who wears the crown. */
+  crown: string | null;
+  /** The round of this evening, from 1; 0 before the first. */
+  party: { round: number; of: number } | null;
   code: string; phase: 'lobby' | 'live' | 'over'; startsIn: number | null; endsIn: number | null; at: number;
   /** Three or more players hunt a Titan; two fight a duel. */
   mode: 'duel' | 'hunt'; maxPlayers: number; outMs: number;
@@ -262,8 +275,8 @@ export class Room {
     this.accept(await this.server.rpc<RoomState>('set_look', { ...this.auth(), p_look: look }));
   }
 
-  async free(on: boolean) {
-    this.accept(await this.server.rpc<RoomState>('set_free', { ...this.auth(), p_free: on }));
+  async game(game: Game | 'party') {
+    this.accept(await this.server.rpc<RoomState>('set_game', { ...this.auth(), p_game: game }));
   }
 
   /** Says where this player is, and hears where the others are. */

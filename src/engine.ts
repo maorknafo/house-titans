@@ -2,7 +2,8 @@ import { FilesetResolver, ObjectDetector } from '@mediapipe/tasks-vision';
 import type { Box } from './geometry';
 
 declare const __VISION__: string;
-const MIN_SCORE = 0.5;
+/** Low, because someone already followed may be blurred for a moment. The tracker asks more of anybody new. */
+const MIN_SCORE = 0.28;
 /** Size of the unpacked model, for the progress display only. */
 const MODEL_BYTES = 7_254_339;
 export type Delegate = 'GPU' | 'CPU';
@@ -34,7 +35,7 @@ export class Engine {
   private constructor(private readonly task: ObjectDetector, readonly delegate: Delegate) {}
   private stamp = 0;
 
-  static async create(base: string, blank: () => Frame, onPart: (part: number) => void): Promise<Engine> {
+  static async create(base: string, blank: () => Frame, onPart: (part: number) => void, first: Delegate = 'GPU'): Promise<Engine> {
     const [files, model] = await Promise.all([
       FilesetResolver.forVisionTasks(`${base}wasm/${__VISION__}`),
       download(`${base}models/efficientdet_lite0_float16.tflite`, onPart),
@@ -45,7 +46,7 @@ export class Engine {
         runningMode: 'VIDEO',
         scoreThreshold: MIN_SCORE,
         categoryAllowlist: ['person'],
-        maxResults: 5,
+        maxResults: 6,
       });
       const engine = new Engine(task, delegate);
       try {
@@ -58,7 +59,7 @@ export class Engine {
       return engine;
     };
     try {
-      return await make('GPU');
+      return await make(first);
     } catch (e) {
       console.warn('GPU detection unavailable, using CPU', e);
       return make('CPU');

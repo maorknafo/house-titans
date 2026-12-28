@@ -25,17 +25,22 @@ for (const junk of [null, 5, 'x', {}, { xp: -4, open: 7 }, { xp: NaN, open: [nul
 ok('a broken or edited store never breaks the game, nor opens colours');
 
 // A long life: always three different missions, points only go up, everything can be reached.
-const seen = new Set(); let p = P.mend(null); let rounds = 0;
+const seen = new Set(); let p; let rounds;
+// Ten lives: missions come at random, so one life may miss one.
+for (let life = 0; life < 10; life++) {
+p = P.mend(null); rounds = 0;
 while (P.rankOf(p.xp).rank < RANKS) {
   const r = Math.random;
-  const f = { ...FEATS, won: r() < 0.5, elims: Math.floor(r() * 8), hits: 5 + Math.floor(r() * 20), points: 400 + r() * 700, hunt: r() < 0.2, friends: r() < 0.2, stars: Math.floor(r() * 2), weapon: ['pulse', 'plasma', 'rail', null][Math.floor(r() * 4)], gold: Math.floor(r() * 2), powers: Math.floor(r() * 4), dark: Math.floor(r() * 2), rush: Math.floor(r() * 2), row: Math.floor(r() * 5) };
+  const f = { ...FEATS, won: r() < 0.5, elims: Math.floor(r() * 8), hits: 5 + Math.floor(r() * 20), points: 400 + r() * 700, hunt: r() < 0.2, friends: r() < 0.2, stars: Math.floor(r() * 2), weapon: ['pulse', 'plasma', 'rail', null][Math.floor(r() * 4)], gold: Math.floor(r() * 2), powers: Math.floor(r() * 4), dark: Math.floor(r() * 2), rush: Math.floor(r() * 2), row: Math.floor(r() * 5), crown: Math.floor(r() * 25), party: Number(r() < 0.1) };
   const { next, gain } = P.after(p, f);
   assert.ok(gain.round >= 50 && gain.round <= 250 && gain.to === gain.from + gain.total && next.xp === gain.to);
   assert.equal(new Set(next.open.map((o) => o.id)).size, 3); assert.ok(next.open.filter((o) => ['pulse', 'plasma', 'rail'].includes(o.id)).length <= 1);
   for (const o of next.open) { assert.ok(o.have < MISSIONS[o.id].goal); assert.ok(!gain.done.includes(o.id)); seen.add(o.id); }
   p = next; if (++rounds > 1000) break;
 }
-assert.ok(rounds > 35 && rounds < 110, String(rounds)); assert.equal(seen.size, Object.keys(MISSIONS).length);
+assert.ok(rounds > 35 && rounds < 110, String(rounds));
+}
+assert.equal(seen.size, Object.keys(MISSIONS).length);
 ok(`the top is ${rounds} rounds away`);
 assert.ok(P.after(P.mend(null), { ...FEATS, points: 300 }).gain.to >= STEPS[0]); ok('one lost round is enough for the first rank');
 

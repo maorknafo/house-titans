@@ -4,7 +4,7 @@ import { clamp, smooth, Spring } from '../spring';
 import type { Kit } from '../weapons/kit';
 import type { Model } from '../weapons/models';
 import { armour, type Slot, type Wear } from './armour';
-import type { World } from './world';
+import { freed, type World } from './world';
 
 /** People by seat in the room. Each has a colour, used for the name above them and in the score. */
 export const PEOPLE = ['red', 'green', 'blue', 'purple', 'vest', 'stripes'] as const;
@@ -138,6 +138,7 @@ export class Person {
       t.anisotropy = lite ? 1 : 4;
       if (kind === 'color') t.colorSpace = THREE.SRGBColorSpace;
       t.needsUpdate = true;
+      t.onUpdate = freed;
       this.garbage.push(t);
       return t;
     };

@@ -1187,6 +1187,14 @@ async function openHouse(no = randomHouse(houseNo)) {
       say(t('houseLoad', Math.round(part * 100)));
       if (state) match?.progress(Math.min(0.99, part));
     };
+    walk.onLost = () => {
+      const again = () => {
+        if (job !== houseJob) return;
+        if (document.hidden) return void document.addEventListener('visibilitychange', again, { once: true });
+        void openHouse(state?.house ?? no);
+      };
+      again();
+    };
     walk.onFirst = () => $('house').classList.add('moved');
     if ('__house' in window) Object.assign(window, { __walk: walk, __design: design }); // For tests
     await walk.load();

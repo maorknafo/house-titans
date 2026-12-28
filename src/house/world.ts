@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { design, type Layout, type Light, type Placed, type RoomShape, type Rules } from './layout';
 
 /** Address of the prepared rooms. The number changes with the files, so phones may keep them for good. */
-const BASE = './house/3/';
+const BASE = './house/4/';
 
 interface Mat { color: Light; rough: number; metal: number; map?: string; nor?: string; orm?: string; plain?: 1; cut?: 1; double?: 1; glow?: 1; neon?: 1; shine?: string; glass?: 1 }
 interface Part { mat: string; lit: 'map' | 'point' | 'none'; n: number; i: number; wide: 0 | 1; uv: [number, number, number]; at: number }
@@ -140,6 +140,12 @@ void main() { gl_FragColor = vec4(one(pic[0], hue[0]) * k[0] + one(pic[1], hue[1
 interface Shown { group: THREE.Group; room: Room; placed: Placed; env: THREE.Texture; light: THREE.Texture; weights: Light[] }
 
 /** A house: prepared rooms put in their places, their light mixed for the hour, and the view outside. */
+/** Once a picture is on the graphics chip, the phone need not keep a second copy of it. */
+export const freed = (t: THREE.Texture) => {
+  t.source.data = null;
+  t.onUpdate = null;
+};
+
 export class World {
   readonly scene = new THREE.Scene();
   readonly envs: THREE.Texture[] = [];
@@ -191,6 +197,7 @@ export class World {
         t.anisotropy = lite ? 2 : 8;
       }
       t.needsUpdate = true;
+      t.onUpdate = freed;
       tex.set(name, t);
       this.garbage.push(t);
     };

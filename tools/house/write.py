@@ -52,7 +52,7 @@ def own(name):
         size = 1024 if name in ('floor', 'parquet', 'tiles', 'terrazzo', 'square', 'oak', 'walnut', 'splash', 'splash_green', 'splash_blue') else 512
         s = f'{W}/x/{tex}/'
         m['map'] = picture(s + 'Diffuse.jpg', tex, size, 84, grey=tint is None, gain=1.34 if name == 'whitebrick' else 1.7)
-        m['nor'] = picture(s + 'nor_gl.jpg', tex + '_n', size, 86); m['orm'] = picture(s + 'Rough.jpg', tex + '_r', 512, 78)
+        m['nor'] = picture(s + 'nor_gl.jpg', tex + '_n', size // 2, 88); m['orm'] = picture(s + 'Rough.jpg', tex + '_r', 256, 88)
         m['plain'] = 1  # The roughness picture holds nothing else.
     if name == 'lamp': m['glow'] = 1
     if name.startswith('neon') or name == 'arcade': m['glow'] = 1; m['neon'] = 1
@@ -74,8 +74,8 @@ def scan(name):
             if 'A' in im.mode:
                 im.resize((size, size), Image.LANCZOS).save(f'{OUT}/{short}.webp', quality=84, method=6); m['map'] = short; m['cut'] = 1
         if 'map' not in m: m['map'] = picture(f, short, size, 82)
-    if 'metallicRoughnessTexture' in p: m['orm'] = picture(src(p['metallicRoughnessTexture']), short + '_r', 512, 78)
-    if 'normalTexture' in k: m['nor'] = picture(src(k['normalTexture']), short + '_n', 512, 84)
+    if 'metallicRoughnessTexture' in p: m['orm'] = picture(src(p['metallicRoughnessTexture']), short + '_r', 256, 88)
+    if 'normalTexture' in k: m['nor'] = picture(src(k['normalTexture']), short + '_n', 256, 88)
     if k.get('doubleSided'): m['double'] = 1
     if k.get('alphaMode') == 'BLEND' or 'KHR_materials_transmission' in k.get('extensions', {}): m['glass'] = 1
     if 'emissiveTexture' in k: m['shine'] = picture(src(k['emissiveTexture']), short + '_e', 512, 80)

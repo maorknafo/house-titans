@@ -43,7 +43,7 @@ A random house to walk through with a thumb stick, without the camera. One numbe
 - `src/house/world.ts` puts the rooms in their places and draws them. Only rooms that can be seen through the openings are drawn.
 - `src/house/body.ts` knows walls and furniture; `src/house/walk.ts` handles touch, keys (WASD) and the frame loop.
 - The light of every room is calculated once in Blender, apart for sky, sun and lamps. When a house opens, the phone mixes the three for the hour (`TIMES` in `rooms.py`). While playing it calculates no lights or shadows.
-- The finished files are in `public/house/3`. Raise the number when they change, here and in `BASE` in `world.ts`.
+- The finished files are in `public/house/4`. Raise the number when they change, here and in `BASE` in `world.ts`.
 
 To rebuild, in an empty work folder (Python 3.13):
 
@@ -51,7 +51,7 @@ To rebuild, in an empty work folder (Python 3.13):
 2. `v/bin/python tools/house/fetch.py .` downloads the furniture and materials.
 3. `PYTHONHASHSEED=0 v/bin/python tools/house/build.py . kids_a look noon 14` checks one room and renders previews into `rooms/kids_a`.
 4. For every room: `PYTHONHASHSEED=0 v/bin/python tools/house/build.py . kids_a bake 1024 .6`, then `... kids_a pano 64`. A room takes three to five minutes on four cores.
-5. `v/bin/python tools/house/write.py . public/house/3`
+5. `v/bin/python tools/house/write.py . public/house/4`
 
 `tools/house/rooms.py` holds the rooms and `parts.py` what they are made of. A new kind of room also goes into `OTHERS` in `layout.ts`, into `game.design` on the server (`supabase/migrations/009_rooms.sql`) and into the count in `tests/house.cjs`. All rooms have the same size and openings, so any room fits next to any other. Scanned furniture, materials and the garden outside are from [Poly Haven](https://polyhaven.com) (CC0). Sofas, beds, kitchens, the billiard and ping-pong tables, arcade machines, doors, windows and posters are made here. `tests/house.cjs` checks loading, touch, collisions and 240 houses.
 
@@ -59,7 +59,7 @@ To rebuild, in an empty work folder (Python 3.13):
 
 "Play with friends" inside a house opens a room with the usual code and link (`rooms.house` holds the number; null is a camera game). Up to six. Two players duel. From three on it is a Titan Hunt, unless they choose everyone for themselves in the lobby (`rooms.free`).
 
-- The server builds the walls of every house itself (`supabase/migrations/007_house.sql`) and decides every shot: line of sight, distance from the target, pace. `supabase/house.sql` is made by `node tools/house/server.mjs`; run it again whenever `public/house/3/house.json` changes, and load it before the migrations.
+- The server builds the walls of every house itself (`supabase/migrations/007_house.sql`) and decides every shot: line of sight, distance from the target, pace. `supabase/house.sql` is made by `node tools/house/server.mjs`; run it again whenever `public/house/4/house.json` changes, and load it before the migrations.
 - Weapons differ here, unlike in the camera game: damage and pace are in `rules.sql` (`arms`) and `ARMS` in `src/weapons/rig.ts`, and `tests/walls.mjs` checks that they agree. `supabase/migrations/008_weapons.sql` gives them out when a round starts. The Titan has its own cannon.
 - In a hunt no shirts are scanned. A fallen hunter returns on the Titan's side; when the Titan or the last hunter falls, the round ends, and every phone shows the last blow before the results.
 - `src/house/link.ts`: every phone reports its place with an ordinary request (`house_move`), and phones on the same network also talk directly (WebRTC, without STUN or any other outside server). Movement never goes through Realtime, whose free quota is small.
@@ -94,3 +94,9 @@ A random house has six games: free for all, the crown, one hit, weapon race, in 
 ### Who is under the crosshair
 
 With the camera, `src/tracker.ts` follows people from one look to the next. Someone who showed the scanned shirt keeps the name through a blurred or dark look, the colour is learned again in other light, and a tap that shakes the phone may count for the look a moment earlier. Someone else, or a clear miss, never counts. Checks: `node tests/tracker.mjs`, `node tests/shirt.mjs`.
+
+### What must never stop an evening
+
+- Pictures leave the phone's own memory once they are on the graphics chip (`freed` in `world.ts`); reliefs and gloss are kept at half size. When a phone takes the graphics back all the same, the house opens again in the same round.
+- What a phone can draw is learned in one house and kept for the next (`held` and `tired` in `walk.ts`).
+- Between the rounds of an evening the next one begins by itself, and a phone that was not heard from for 25 seconds is not waited for (`supabase/migrations/013_flow.sql`). Checks: `tests/flow.cjs`.

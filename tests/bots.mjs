@@ -8,7 +8,7 @@ const { Referee } = await vite.ssrLoadModule('/src/house/referee.ts');
 const { Crew } = await vite.ssrLoadModule('/src/house/bots.ts');
 const { design } = await vite.ssrLoadModule('/src/house/layout.ts');
 const fs = await import('node:fs');
-const rules = JSON.parse(fs.readFileSync('public/house/3/house.json'));
+const rules = JSON.parse(fs.readFileSync('public/house/4/house.json'));
 const dice = (seed) => () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
 const turn = () => new Promise((r) => setImmediate(r));
 

@@ -12,7 +12,7 @@ interface Part { health: number; damage: number; cooldownMs: number }
 interface Balance {
   maxPlayers: number; huntFrom: number;
   powers: { count: number; firstMs: number; againMs: number; heal: number; boostMs: number; near: number; goldMs: number; darkMs: number; rushMs: number; crownMs: number };
-  party: { roundMs: number }; race: { steps: number }; one: { cooldownMs: number };
+  party: { roundMs: number }; race: { steps: number }; one: { cooldownMs: number; outMs: number }; huntShare: number; titanDamage: number;
   arms: Record<OwnWeapon, { damage: number; cooldownMs: number }> & { minionPace: number };
   duel: { roundMs: number; countdownMs: number; outMs: number; safeMs: number; duelist: Part };
   hunt: { roundMs: number; countdownMs: number; outMs: number; safeMs: number; titanHealth: Record<string, number>; titan: Part; hunter: Part; minion: Part };
@@ -166,9 +166,9 @@ export class Referee implements Server {
     return this.game === 'arms' && this.live ? RACE[s.elims % 3] : s.weapon;
   }
   private arm(s: Seat) {
-    if (s.role === 'titan') return;
+    if (s.role === 'titan') return void (s.damage = RULES.titanDamage);
     const arm = RULES.arms[this.game === 'arms' ? RACE[s.elims % 3] : s.weapon];
-    s.damage = this.game === 'one' ? s.full : arm.damage;
+    s.damage = this.game === 'one' ? s.full : s.role === 'duelist' ? arm.damage : Math.trunc((arm.damage * RULES.huntShare) / 100);
     s.pace = this.game === 'one' ? RULES.one.cooldownMs : Math.trunc((arm.cooldownMs * (s.role === 'minion' ? RULES.arms.minionPace : 100)) / 100);
   }
   private unready() {
@@ -438,7 +438,8 @@ export class Referee implements Server {
       if (was === 'titan') [t.health, this.side, this.end] = [0, 'hunters', now];
       else {
         if (was === 'hunter') this.cast(t, 'minion', 0);
-        const { outMs, safeMs } = RULES[this.mode];
+        const { safeMs } = RULES[this.mode];
+        const { outMs } = this.game === 'one' ? RULES.one : RULES[this.mode];
         t.health = t.full;
         t.boostUntil = 0;
         t.out = now + outMs;

@@ -61,6 +61,8 @@ const picture = (game: Game | 'party') => {
   svg.append(path);
   return svg;
 };
+/** Time to read the table before the next round. */
+const NEXT_MS = 12000;
 type Phase = 'alone' | 'lobby' | 'count' | 'live' | 'over';
 
 /** A round between friends in a random house: what the screen shows, and what happens when. The server decides. */
@@ -110,6 +112,9 @@ export class Match {
   private ending = 0;
   /** The winning side was announced at the last blow. */
   private watched = false;
+  /** When the next round of an evening begins by itself, and when the server was last asked again. */
+  private goesAt = 0;
+  private nudged = 0;
   /** Set while the server hears about another weapon or another way to play. */
   private arming = false;
   /** The computer players this phone brought along. */
@@ -608,6 +613,7 @@ export class Match {
       walk.frozen = this.phase === 'count' || this.phase === 'over' || out || this.watching;
       walk.down = out || (this.watching && this.me?.role === 'titan' && !this.me.health);
     }
+    this.onward(now);
     const at = this.phase === 'count' ? clock.start : clock.end;
     const left = Math.max(0, Math.ceil((at - now) / 1000));
     if (this.phase === 'count' && left !== this.second) {
@@ -635,6 +641,30 @@ export class Match {
     }
     if (left !== this.second && this.phase === 'live' && s.game === 'crown' && s.crown) this.scores(s);
     this.second = left;
+  }
+
+  /** Between the rounds of an evening nobody has to press, and nobody holds up the others. */
+  private onward(now: number) {
+    const { s, me, ended } = this;
+    if (!s || !me || this.phase === 'count' || this.phase === 'live') return void (this.goesAt = 0);
+    const { party } = s;
+    const here = this.loading >= 1 && !!this.arena?.everyoneHere;
+    const between = this.phase === 'over' && !!ended && !!party && party.round > 0 && party.round < party.of && s.players.length > 1;
+    if (!between || me.ready || !here || document.hidden) this.goesAt = 0;
+    else {
+      this.goesAt ||= now + NEXT_MS;
+      const text = `${t('nextRound')} (${Math.max(0, Math.ceil((this.goesAt - now) / 1000))})`;
+      if (!this.busy && $('endReady').textContent !== text) $('endReady').textContent = text;
+      if (now >= this.goesAt && !this.busy) {
+        this.goesAt = 0;
+        void this.ready();
+      }
+    }
+    // Everybody who is still here is ready: the server may not have noticed that someone went away.
+    if (me.ready && now - this.nudged > 3000 && s.players.some((p) => !p.online) && s.players.filter((p) => p.online).length > 1 && s.players.every((p) => p.ready || !p.online)) {
+      this.nudged = now;
+      void this.room.ready(true).catch(() => {});
+    }
   }
 
   private vitals(health: number, full: number) {
@@ -901,7 +931,8 @@ export class Match {
     const here = this.loading >= 1 && !!this.arena?.everyoneHere;
     const chip = (p: Player, text: string, of = s) => this.chip(p, text, of);
     const solo = !!this.room.server.solo;
-    const waiting = (alone: string) => (solo ? '' : s.players.length < 2 ? alone : ready ? t('readyCount', ready, s.players.length) : '');
+    const late = s.players.filter((p) => !p.ready && p.online && p.id !== me?.id).map((p) => p.name);
+    const waiting = (alone: string) => (solo ? '' : s.players.length < 2 ? alone : me?.ready && late.length ? t('waitFor', late.join(', ')) : ready ? t('readyCount', ready, s.players.length) : '');
     if (phase === 'lobby') {
       $('houseParty').classList.toggle('solo', solo);
       this.offer($('partyGame'), s);
@@ -999,7 +1030,7 @@ export class Match {
       const alone = s.players.length < 2;
       b.disabled = !alone && !here && !me?.ready;
       b.textContent = alone ? t('back') : !here ? t('nextHouse', Math.round(Math.min(0.99, this.loading) * 100)) : t(this.daily ? 'dailyAgain' : me?.ready ? 'cancel' : night && s.party ? 'againParty' : party && s.party ? 'nextRound' : how === 'lose' && foe ? 'revenge' : 'rematch');
-      $('endNote').textContent = waiting(t('leftAll'));
+      $('endNote').textContent = waiting(t('leftAll')) || (party && !night ? t(was.mode === 'hunt' ? 'starsHunt' : 'starsRule') : '');
     }
   }
 }

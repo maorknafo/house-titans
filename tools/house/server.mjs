@@ -1,7 +1,7 @@
 // Writes supabase/house.sql: what the server must know about the rooms to judge shots through walls.
 // Run after the rooms change: node tools/house/server.mjs
 import fs from 'node:fs';
-const f = JSON.parse(fs.readFileSync('public/house/3/house.json'));
+const f = JSON.parse(fs.readFileSync('public/house/4/house.json'));
 const [w, d] = f.rooms.living_a.size;
 const [a, b] = f.way;
 const [c, e] = f.side;

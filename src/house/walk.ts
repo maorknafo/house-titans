@@ -16,6 +16,10 @@ const STICK = 52;
 /** The bulky ones are held a little further away. */
 const SIZE: Record<WeaponId, number> = { pulse: 1, plasma: 0.74, rail: 0.92, siege: 0.58 };
 
+/** What this phone can draw, learned in one house and kept for the next. */
+let held = Infinity;
+let tired = false;
+
 /** A walk through the house: left thumb moves, the rest of the screen looks around. */
 export class Walk {
   onLoad: (part: number) => void = () => {};
@@ -64,12 +68,25 @@ export class Walk {
   private room = -1;
   private moved = false;
 
-  constructor(private readonly root: HTMLElement, private readonly knob: HTMLElement, weapon: OwnWeapon, private readonly no: number, private readonly lite: boolean) {
+  /** The phone took the graphics memory back, as iPhones do: nothing can be drawn until the house is opened again. */
+  onLost: () => void = () => {};
+  private readonly lite: boolean;
+
+  constructor(private readonly root: HTMLElement, private readonly knob: HTMLElement, weapon: OwnWeapon, private readonly no: number, lite: boolean) {
+    this.lite = lite || tired;
     this.renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = 0.85;
     this.renderer.autoClear = false;
-    this.ratio = Math.min(devicePixelRatio, lite ? 1.25 : 2);
+    this.ratio = Math.min(devicePixelRatio, this.lite ? 1.25 : 2, held);
+    this.renderer.domElement.addEventListener('webglcontextlost', (e) => {
+      e.preventDefault();
+      if (this.stop.signal.aborted) return;
+      this.pause();
+      // Not only this once: the next house asks for less.
+      tired = true;
+      this.onLost();
+    });
     this.world = new World(this.renderer);
     this.kit.dress(progress());
     this.model = makeModel((this.held = weapon), this.kit);
@@ -322,8 +339,10 @@ export class Walk {
     if (dt > 0.5) return;
     this.avg += (dt - this.avg) * 0.05;
     this.slow = this.avg > 0.0205 ? this.slow + 1 : 0;
-    if (this.slow > 45 && this.ratio > 1) {
-      this.ratio = Math.max(1, this.ratio - 0.25);
+    // Below one point a pixel only for a phone that is really behind: half the frames may just be a phone saving power.
+    if (this.slow > 45 && (this.ratio > 1 || (this.avg > 0.037 && this.ratio > 0.75))) {
+      this.ratio = held = Math.max(this.ratio > 1 ? 1 : 0.75, this.ratio - 0.25);
+      if (this.ratio < 1) tired = true;
       this.slow = -45;
       this.resize();
     }

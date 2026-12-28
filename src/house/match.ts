@@ -650,10 +650,11 @@ export class Match {
     const { party } = s;
     const here = this.loading >= 1 && !!this.arena?.everyoneHere;
     const between = this.phase === 'over' && !!ended && !!party && party.round > 0 && party.round < party.of && s.players.length > 1;
+    $('endReady').classList.toggle('soon', between);
     if (!between || me.ready || !here || document.hidden) this.goesAt = 0;
     else {
       this.goesAt ||= now + NEXT_MS;
-      const text = `${t('nextRound')} (${Math.max(0, Math.ceil((this.goesAt - now) / 1000))})`;
+      const text = t('nextIn', Math.max(0, Math.ceil((this.goesAt - now) / 1000)));
       if (!this.busy && $('endReady').textContent !== text) $('endReady').textContent = text;
       if (now >= this.goesAt && !this.busy) {
         this.goesAt = 0;
@@ -1010,7 +1011,7 @@ export class Match {
       const party = was.party;
       $('endPodium').hidden = !night;
       const rest = night ? this.evening(was, mine) : null;
-      if (party) $('endWho').textContent = `${t('roundOf', party.round, party.of)}. ${$('endWho').textContent}`;
+      if (party) $('endWho').textContent = `${t('roundOf', party.round, party.of)}. ${$('endWho').textContent}${night ? '' : ` ${t(was.mode === 'hunt' ? 'starsHunt' : 'starsRule')}`}`;
       const order = rest ?? [...was.players].sort((a, b) => (party ? b.stars - a.stars || b.gain - a.gain : Number(b === hunted) - Number(a === hunted) || this.score(was, b) - this.score(was, a)) || b.hits - a.hits);
       $('endList').replaceChildren(...order.map((p) => {
         const li = chip(p, party ? `${p.stars} ★` : this.scoreText(was, p), was);
@@ -1030,7 +1031,7 @@ export class Match {
       const alone = s.players.length < 2;
       b.disabled = !alone && !here && !me?.ready;
       b.textContent = alone ? t('back') : !here ? t('nextHouse', Math.round(Math.min(0.99, this.loading) * 100)) : t(this.daily ? 'dailyAgain' : me?.ready ? 'cancel' : night && s.party ? 'againParty' : party && s.party ? 'nextRound' : how === 'lose' && foe ? 'revenge' : 'rematch');
-      $('endNote').textContent = waiting(t('leftAll')) || (party && !night ? t(was.mode === 'hunt' ? 'starsHunt' : 'starsRule') : '');
+      $('endNote').textContent = waiting(t('leftAll'));
     }
   }
 }

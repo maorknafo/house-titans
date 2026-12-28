@@ -345,7 +345,7 @@ select{flex:1;min-width:0;height:56px;border:0;border-radius:0;color:var(--text)
 #houseParty #partyList .bot b{color:var(--dim)}#partyNote{margin:10px 0 0;font-size:15px;line-height:1.35;color:var(--dim)}#partyReady{margin-top:10px;min-height:58px;font-size:24px}
 #house[data-phase=over]>#houseEnd{display:flex}#house[data-phase=over].loading>div:has(#houseRetry[hidden]){visibility:hidden}
 #houseEnd{position:absolute;inset:0;z-index:2;flex-direction:column;justify-content:center;overflow:auto;touch-action:pan-y;padding:calc(20px + env(safe-area-inset-top)) max(20px,calc(50vw - 200px)) calc(16px + env(safe-area-inset-bottom));color:var(--text);background:#0b1215e0}
-#endTitle{margin:0;text-align:center;font-size:60px;font-weight:900;font-variation-settings:'wdth' 74}#houseEnd.win #endTitle{color:var(--signal)}#endWho,#endCrown,#endNote{margin:4px 0 0;text-align:center}#endCrown{margin-top:12px;font-weight:700;color:var(--signal)}#endNote{min-height:1.5em;margin:10px 0 6px}
+#endTitle{margin:0;text-align:center;font-size:60px;font-weight:900;font-variation-settings:'wdth' 74}#houseEnd.win #endTitle{color:var(--signal)}#endWho,#endCrown,#endNote{margin:4px 0 0;text-align:center}#endCrown{margin-top:12px;font-weight:700;color:var(--signal)}#endReady.soon{font-size:22px;white-space:nowrap}#endWho{text-wrap:balance}#endNote{min-height:1.5em;margin:10px 0 6px}
 #endList{margin-top:18px}#endList li{display:grid;grid-template-columns:1fr auto;padding:9px 12px}#endList b{font:900 26px/1 Titan,sans-serif;grid-row:span 2;align-self:center}#endList small{font-weight:500;font-size:14px;color:var(--dim)}#endList .me{background:#4d646c99}
 #house.offline #houseStats::after{content:'…'}#houseStats{white-space:pre;text-align:left}
 /* Titan Hunt in the house */

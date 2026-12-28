@@ -177,7 +177,7 @@ export class World {
     const mats = new Set(names.flatMap((n) => files.rooms[n].parts.map((p) => p.mat)));
     const color = new Set([...mats].flatMap((m) => [files.mats[m].map, files.mats[m].shine]));
     const wanted = new Set(['sky']);
-    for (const m of mats) for (const f of [files.mats[m].map, files.mats[m].orm, files.mats[m].nor, files.mats[m].shine]) if (f) wanted.add(f);
+    for (const m of mats) for (const f of [files.mats[m].map, files.mats[m].orm, lite ? undefined : files.mats[m].nor, files.mats[m].shine]) if (f) wanted.add(f);
     for (const n of names) for (const l of LAYERS) wanted.add(`${n}_${l}`).add(`${n}_env_${l}`);
     let done = 0;
     const step = () => onPart(++done / (wanted.size + names.length + 1));

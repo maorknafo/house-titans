@@ -15,7 +15,7 @@ const ok=(v,n)=>{console.log(v?'PASS':'FAIL',n);if(!v)process.exitCode=1};
   await A.tap('#partyGame');await A.tap('#game_party');await wait(A,()=>/ערב/.test(document.getElementById('partyGame').textContent));await A.tap('#partyReady');await phase(A,'live');
   await A.waitForTimeout(1500);const was=await A.evaluate(()=>{const s=window.__ref.seats.find(s=>s.name==='Alma');return[s.x,s.z]});await lose(A);await wait(A,()=>window.__walk!==window.__old&&window.__walk?.arena?.guests.size===2);await house(A);await A.waitForTimeout(1500);
   const now=await A.evaluate(()=>[window.__walk.body.x,window.__walk.body.z,document.getElementById('house').dataset.phase]);ok(now[2]==='live'&&Math.hypot(now[0]-was[0],now[1]-was[1])<.6,'lost in the middle of a round: the same round, the same place '+JSON.stringify([was,now]));
-  await A.evaluate(()=>{window.__ref.end=performance.now()+200});await phase(A,'over');await wait(A,()=>/\(\d+\)/.test(document.getElementById('endReady').textContent));ok(/כוכב/.test(await A.textContent('#endNote')),'the stars are explained: '+await A.textContent('#endReady'));
+  await A.evaluate(()=>{window.__ref.end=performance.now()+200});await phase(A,'over');await wait(A,()=>/\d+$/.test(document.getElementById('endReady').textContent));ok(/כוכב/.test(await A.textContent('#endWho')),'the stars are explained: '+await A.textContent('#endReady'));
   await phase(A,'count');ok(true,'the next round comes without a tap');
  }
  if(part!=='alone'){
